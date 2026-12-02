@@ -196,7 +196,8 @@ function applyChange(text, c) {
   let body;
   if (c.change.op === 'add') {
     const kept = text.slice(sec.start, sec.end).replace(/\s+$/, '');
-    body = `${kept}\n- ${c.change.text}\n${sec.end < text.length ? '\n' : ''}`;
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    body = `${kept}${eol}- ${c.change.text}${eol}${sec.end < text.length ? eol : ''}`;
   } else {
     const raw = text.slice(sec.start, sec.end).split('\n');
     const i = sec.lines.indexOf(c.change.oldLine);
