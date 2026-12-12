@@ -33,7 +33,8 @@ export function classifyTier(title) {
   }
 
   // Preprocess title to avoid false positives with common acronyms
-  let cleanTitle = title
+  // NFC, so a decomposed accent ("Ju\u0301nior") matches the precomposed matchers.
+  let cleanTitle = title.normalize('NFC')
     .replace(/\bA\.I\./ig, 'AI')
     .replace(/\bA\.I\b/ig, 'AI')
     .replace(/\bA\.\s+I\b/ig, 'AI')
@@ -42,22 +43,28 @@ export function classifyTier(title) {
     .replace(/\bI\.\s+T\b/ig, 'IT')
     .replace(/\bi\/o\b/ig, 'IO');
 
+  // "distinguished" is senior only when it modifies a role, not an event or
+  // series ("Distinguished Lecture Series"); up to two qualifiers may sit
+  // between ("Distinguished Software Engineer").
+  const DISTINGUISHED_ROLE = "distinguished\\s+(?:[\\w-]+\\s+){0,2}(?:engineer|scientist|architect|fellow|researcher|developer|professor|lecturer|designer)";
+  const DISTINGUISHED_ROLE_RE = new RegExp(`\\b${DISTINGUISHED_ROLE}\\b`, 'i');
+
   // Define matchers with tier and weight (higher weight wins)
   const matchers = [
     // Senior Tier (weight 4)
     { pattern: /\bchief\b/i, tier: 'senior', weight: 4 },
     { pattern: /\bvp\b/i, tier: 'senior', weight: 4 },
-    { pattern: /\bvice[\s-]+president\b/i, tier: 'senior', weight: 4 },
-    // "SVP" is the abbreviation, and \bvp\b cannot see it: the S before VP is a
-    // word character, so there is no boundary to match (#8817).
-    { pattern: /\bsvp\b/i, tier: 'senior', weight: 4 },
+    { pattern: /\bvice\s+president\b/i, tier: 'senior', weight: 4 },
     { pattern: /\bdirector\b/i, tier: 'senior', weight: 4 },
     { pattern: /\bprincipal\b/i, tier: 'senior', weight: 4 },
     { pattern: /\bstaff\b/i, tier: 'senior', weight: 4 },
     { pattern: /\blead\b(?![\s-]+(?:generation\b|gen\b(?![\s-]*ai\b)))/i, tier: 'senior', weight: 4 },
-    // The accented spellings are the same word: "Desenvolvedor Sênior" (pt),
-    // "Ingénieur Sénior" (fr) (#8817).
+    { pattern: /\bsenior\b(?![\s-]+living\b)/i, tier: 'senior', weight: 4 },
+    // Spanish and Portuguese spell it with an accent ("Sénior", "Sênior").
     { pattern: /\bs[eéê]nior\b(?![\s-]+living\b)/i, tier: 'senior', weight: 4 },
+    { pattern: /\b(?:svp|evp)\b/i, tier: 'senior', weight: 4 },
+    { pattern: /\bvice-president\b/i, tier: 'senior', weight: 4 },
+    { pattern: DISTINGUISHED_ROLE_RE, tier: 'senior', weight: 4 },
     { pattern: /\bsr\b/i, tier: 'senior', weight: 4 },
     { pattern: /\bsr\./i, tier: 'senior', weight: 4 },
     { pattern: /\bhead\s+of\b/i, tier: 'senior', weight: 4 },
@@ -66,8 +73,6 @@ export function classifyTier(title) {
     // Mid Tier (weight 3)
     { pattern: /\bmid-level\b/i, tier: 'mid', weight: 3 },
     { pattern: /\bmid\b/i, tier: 'mid', weight: 3 },
-    // "Pleno" is the Portuguese mid rung, between Júnior and Sênior (#8817).
-    { pattern: /\bpleno\b/i, tier: 'mid', weight: 3 },
     { pattern: /\b[a-z]{2,}[\s-](ii)\b/i, tier: 'mid', weight: 3 },
     { pattern: /\b(l4|l5)\b/i, tier: 'mid', weight: 3 },
 
@@ -76,11 +81,13 @@ export function classifyTier(title) {
     { pattern: /\bentry\b/i, tier: 'entry', weight: 2 },
     { pattern: /\bassociate\b/i, tier: 'entry', weight: 2 },
     { pattern: /\bjunior\b/i, tier: 'entry', weight: 2 },
+    { pattern: /\bjr\b/i, tier: 'entry', weight: 2 },
     { pattern: /\bj[uú]nior\b/i, tier: 'entry', weight: 2 },
-    // "Jr." and "Jr" are how US postings write junior (#8817).
-    { pattern: /\bjr\b\.?/i, tier: 'entry', weight: 2 },
-    // "New Grad" is the campus-hire title; it is an entry role, not a mid one.
-    { pattern: /\bnew\s+grad(?:uate)?\b/i, tier: 'entry', weight: 2 },
+    { pattern: /\bfreshers?\b/i, tier: 'entry', weight: 2 },
+    // "New Grad", "New Graduate" and "Early Career" are explicit. A bare
+    // "Graduate" is left out on purpose: it is also a degree.
+    { pattern: /\bnew[\s-]+grad(?:uate)?s?\b/i, tier: 'entry', weight: 2 },
+    { pattern: /\bearly[\s-]+career\b/i, tier: 'entry', weight: 2 },
     { pattern: /\b[a-z]{2,}[\s-](i)\b/i, tier: 'entry', weight: 2 },
     { pattern: /\b(l1|l2)\b/i, tier: 'entry', weight: 2 },
 
@@ -88,9 +95,11 @@ export function classifyTier(title) {
     { pattern: /\binternship\b/i, tier: 'intern', weight: 1 },
     { pattern: /\bintern\b/i, tier: 'intern', weight: 1 },
     { pattern: /\btrainee\b/i, tier: 'intern', weight: 1 },
-    // "Werkstudent" is the German student job: an internship, not a mid role (#8817).
-    { pattern: /\bwerkstudent(?:in)?\b/i, tier: 'intern', weight: 1 },
     { pattern: /\bco-op\b/i, tier: 'intern', weight: 1 },
+    { pattern: /\bapprentice(?:ship)?\b/i, tier: 'intern', weight: 1 },
+    { pattern: /\bworking\s+student\b/i, tier: 'intern', weight: 1 },
+    // German, French, Spanish and Portuguese words for an intern or trainee.
+    { pattern: /\b(?:werkstudent(?:in)?|praktikant(?:in)?|praktikum|azubi|auszubildende[nr]?|stagiaire|becari[oa]|pasante|est[aá]gio|estagi[aá]ri[oa])\b/i, tier: 'intern', weight: 1 },
     {
       pattern: {
         test: (t) => /\bgraduate\b/i.test(t) && /\b(program|scheme)\b/i.test(t),
@@ -133,7 +142,7 @@ export function classifyTier(title) {
     // deanship — the same doctrine the position loop below applies to
     // "Summer Intern, Director of Product". Without this the guard returns
     // early and inverts the very harm #3178 is about, on the same board.
-    const juniorAt = cleanTitle.search(/\b(?:intern(?:ship)?|trainee|co-op|graduate|junior|entry(?:-level)?)\b/i);
+    const juniorAt = cleanTitle.search(/\b(?:intern(?:ship)?|trainee|co-op|graduate|j[uú]nior|jr\.?|entry(?:-level)?|apprentice(?:ship)?|early[\s-]career|new[\s-]grad(?:uate)?|working[\s-]student|freshers?|praktikum|stagiaire|werkstudent(?:in)?|praktikant(?:in)?|azubi|auszubildende[nr]?|becari[oa]|pasante|est[aá]gio|estagi[aá]ri[oa])\b/i);
     if (juniorAt < 0 || juniorAt > associateAt) {
       const afterAssociate = cleanTitle.slice(associateAt + 'associate'.length);
       // WHITESPACE only, and at most two words of gap. Both bounds carry
@@ -148,7 +157,7 @@ export function classifyTier(title) {
       // is off the list because a firm's associate IS the junior lawyer, and
       // without the bound "Associate Counsel, Office of the General Counsel"
       // would match `general counsel` from the department name.
-      if (/^\s+(?:[a-z]+\s+){0,2}(director|vice\s+president|vp|principal|partner|chief|head\s+of|professor|dean|provost|chancellor|superintendent|general\s+counsel)\b/i.test(afterAssociate)) {
+      if (/^\s+(?:[a-z]+\s+){0,2}(director|vice[\s-]+president|vp|principal|partner|chief|head\s+of|professor|dean|provost|chancellor|superintendent|general\s+counsel)\b/i.test(afterAssociate)) {
         return 'senior';
       }
     }
@@ -159,21 +168,37 @@ export function classifyTier(title) {
   // not itself an internship. The bridge-noun set is a closed list — a generic
   // adjacency rule breaks "Junior Staff Accountant" (staff is a senior matcher but
   // not a bridge word for this construction).
-  const programBridge = /\b(?:intern(?:ship)?|trainee|co-op|graduate|junior|jr\.?|entry(?:-level)?)\s+(?:program|scheme|talent|cohort)\b/i;
-  const bridgeMatch = programBridge.exec(cleanTitle);
-  // A bridge noun in a later clause names the person the role sits beside, not
-  // the role: "Intern, Office of the Jr. Program Director" is an internship, so
-  // a junior marker ahead of a comma or dash keeps its own level (#8922).
-  const bridgeLead = bridgeMatch ? cleanTitle.slice(0, bridgeMatch.index) : '';
-  const earlierJunior = /\b(?:intern(?:ship)?|trainee|co-op|graduate|junior|jr\.?|entry(?:-level)?)\b/i.exec(bridgeLead);
-  // From the END of the marker, and only punctuation that separates clauses: a
-  // comma, colon or semicolon, an en or em dash with or without spaces, or a
-  // spaced ASCII hyphen. An unspaced hyphen belongs to a word ("Co-op"),
-  // wherever it sits (#8922).
-  const bridgeInOwnClause = !(earlierJunior && /[,;:]|[–—]|\s-\s/.test(bridgeLead.slice(earlierJunior.index + earlierJunior[0].length)));
-  if (bridgeMatch && bridgeInOwnClause) {
-    const afterBridge = cleanTitle.replace(programBridge, ' ').trim();
-    if (/\b(chief|vp|vice\s+president|director|principal|staff|lead(?![\s-]+(?:generation\b|gen\b(?![\s-]*ai\b)))|senior(?![\s-]+living\b)|sr\.?|head\s+of|partner)\b/i.test(afterBridge)) {
+  const levelMarkers = "(?:intern(?:ship)?|trainee|co-op|graduate|j[u\\u00fa]nior|jr\\.?|entry(?:-level)?|apprentice(?:ship)?|early[\\s-]career|new[\\s-]grad(?:uate)?|working[\\s-]student|freshers?|praktikum|stagiaire|werkstudent(?:in)?|praktikant(?:in)?|azubi|auszubildende[nr]?|becari[oa]|pasante|est[a\\u00e1]gio|estagi[a\\u00e1]ri[oa])";
+  const programBridge = new RegExp(`\\b${levelMarkers}\\s+(?:programs?|programmes?|schemes?|talent|cohort)\\b`, 'i');
+  // An earlier level marker in its own clause ("Intern, Apprenticeship
+  // Programme Director") is the role's level and stays; the guard then does not
+  // run, and the position rule below reads the leftmost marker.
+  const bridgeAt = cleanTitle.search(programBridge);
+  const beforeBridge = bridgeAt > 0 ? cleanTitle.slice(0, bridgeAt) : '';
+  // Any clause of its own before the bridge ("Intern, Office of the ...") marks
+  // the level; the clause need not end right at the bridge. "associate" is an
+  // entry-level role word in its own right, so a leading one keeps its level
+  // too: "Administrative Associate, Office of the Jr. Program Director" is an
+  // associate role, not the director's (#8990 review).
+  const earlierLevel = new RegExp(`\\b(?:${levelMarkers}|associate)\\b`, 'i');
+  // The marker must sit in a clause of its own, closed by a real separator:
+  // "Intern, Office of the ..." keeps the level, while "Intern and Graduate
+  // Program Director" is one clause about a programme and stays senior. An
+  // unspaced hyphen is part of a word, not a separator ("Co-op"), the same
+  // reading the role clause below uses (#8922).
+  const bridgeParts = beforeBridge.split(/[,;:|/\u2013\u2014]|\s+-\s+/);
+  const independentEarlierMarker = bridgeParts.length > 1 && bridgeParts.slice(0, -1).some((clause) => earlierLevel.test(clause));
+  if (bridgeAt >= 0 && !independentEarlierMarker) {
+    // Only the role clause counts: it runs from the bridge to the next real
+    // separator. A senior word after the separator names the office, not the
+    // role ("Junior Program Analyst, Office of the Director"), and a leading
+    // context clause is not the role either ("Engineering, Intern Program
+    // Director"). A hyphen inside a word ("Vice-President") is no separator.
+    const bridgeMatch = cleanTitle.match(programBridge);
+    const rest = cleanTitle.slice((bridgeMatch?.index ?? 0) + (bridgeMatch?.[0].length ?? 0));
+    const sep = rest.search(/[,;:|/\u2013\u2014]|\s+-\s+/);
+    const roleClause = (sep >= 0 ? rest.slice(0, sep) : rest).trim();
+    if (new RegExp(`\\b(chief|svp|evp|vp|vice[\\s-]+president|director|principal|staff|lead(?![\\s-]+(?:generation\\b|gen\\b(?![\\s-]*ai\\b)))|s[eêé]nior(?![\\s-]+living\\b)|sr\\.?|head\\s+of|partner|${DISTINGUISHED_ROLE})\\b`, 'i').test(roleClause)) {
       return 'senior';
     }
   }
