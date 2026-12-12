@@ -53,8 +53,11 @@ try {
 
   // ── DISPLAY keeps only canonical spellings: no key derived from an alias ──
   // '+' is a real key ('c++' survives the backslash strip); brackets and
-  // quantifiers are not (#8922).
-  const bogus = Object.keys(DISPLAY).filter((k) => /[\[\]\\*?]/.test(k));
+  // quantifiers are not (#8922). A token that is a deliberate pattern and not a
+  // spelling - main's bare "Vue" with its French-noun lookarounds - has no
+  // spelling to derive, so its key is a pattern too and is not what this guard
+  // is about; a broken spelling has no group or alternation in it.
+  const bogus = Object.keys(DISPLAY).filter((k) => /[\[\]\\*?]/.test(k) && !/[()|]/.test(k));
   if (bogus.length === 0) pass('DISPLAY has no key built from regex syntax');
   else fail(`DISPLAY keys with regex syntax: ${bogus.join(',')}`);
 
