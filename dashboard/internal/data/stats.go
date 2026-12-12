@@ -257,6 +257,23 @@ var regionCodes = map[string]bool{
 	"YT": true,
 }
 
+// regionCodeSegment reports a dash segment that names a region code rather
+// than a city ("Boise - ID", "Remote - US"). isFalseCityState rejects a bare
+// "id" as a request id, so a two-letter code is recognised before it (#8831).
+func regionCodeSegment(segment string) bool {
+	s := strings.TrimSpace(segment)
+	runes := []rune(s)
+	if len(runes) != 2 {
+		return false
+	}
+	for _, r := range runes {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return regionCodes[strings.ToUpper(s)] || locationAcronym(strings.ToLower(s))
+}
+
 // locationNoisePart reports a comma-separated part that names no place, the
 // same strings the whole-label filter rejects, including one that only a dash
 // segment of the part names ("TX - N/A"). A noise component rejects the whole
@@ -288,6 +305,13 @@ func CanonicalizeLocation(raw string) string {
 		if strings.Contains(loc, " - ") {
 			segments := strings.Split(loc, " - ")
 			for i, segment := range segments {
+				// A dash segment can name a region code rather than a city
+				// ("Boise - ID"). The city-only filter below rejects a bare
+				// "id" as a request id, so a code is recognised first (#8831).
+				if regionCodeSegment(segment) {
+					segments[i] = canonicalRegionPart(segment)
+					continue
+				}
 				segments[i] = CanonicalizeLocation(segment)
 				// A component the whole-label filter rejects rejects the
 				// location: "Department of CS - USA" is not a place.
