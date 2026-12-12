@@ -81,3 +81,12 @@ test('an annual floor keeps its value when a note describes the payroll', () => 
   const scored = scoreComp(extractJdComp('Compensation: ₹18 - ₹24 LPA'), profileFloor({ compensation: { minimum: '6 lakh per annum (paid monthly)' } }));
   assert.deepEqual([scored.score, scored.unknown], [5, false], scored.evidence);
 });
+
+test('a floor with the currency on both bounds reads the lower one', () => {
+  const floor = profileFloor({ compensation: { minimum: '₹18 - ₹24 LPA', currency: 'INR' } });
+  assert.deepEqual([floor.value, floor.currency], [1800000, 'INR']);
+  const above = scoreComp(extractJdComp('Compensation: ₹18 - ₹22 LPA'), floor);
+  assert.deepEqual([above.score, above.unknown], [5, false], above.evidence);
+  const below = scoreComp(extractJdComp('Compensation: ₹12 - ₹15 LPA'), floor);
+  assert.deepEqual([below.score, below.unknown], [1, false], below.evidence);
+});

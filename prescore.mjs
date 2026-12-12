@@ -1506,7 +1506,10 @@ export function profileFloor(profile) {
   // figure instead of a second one. Read apart from the rest of the string
   // because an LPA figure stays annual even when a note describes the payroll
   // ("18-24 LPA, paid monthly").
-  const lpaFigure = /\b\d[\d.,]*(?:\s*(?:[-–—]|to)\s*\d[\d.,]*)?\s*lpa\b/i.exec(rawText);
+  // The currency can be written on both bounds ("₹18 - ₹24 LPA"), so it is
+  // allowed in front of each figure: reading only the upper one turned the
+  // floor into 2,400,000 and failed a band that clears it.
+  const lpaFigure = new RegExp(`${LPA_CURRENCY}\\d[\\d.,]*(?:\\s*(?:[-–—]|to)\\s*${LPA_CURRENCY}\\d[\\d.,]*)?\\s*lpa\\b`, 'i').exec(rawText);
   const lpaParsed = lpaFigure ? parseAmount(lpaFigure[0]) : null;
   if (lpaParsed) return { value: lpaParsed.min, currency: declared ?? 'INR', raw: rawText };
 
