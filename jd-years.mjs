@@ -116,7 +116,7 @@ const SINGLE_YEAR_RE = /\b(?:a|an|one)\s+(?:full\s+)?year\b/gi;
 const DECADE_NUM = '(?:\\d{1,3}(?:\\.\\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten)';
 // A range needs its connector: a dash, "to", or the "and" that closes a
 // "between X and Y" phrase, which the years pattern already reads the same way.
-const DECADE_RE = new RegExp(`\\b(?:(between\\s+)?(${DECADE_NUM})\\s*((?:[-\u2013\u2014~]|to|and))\\s*)?(?:(${DECADE_NUM})\\s+)?decades?\\b`, 'gi');
+const DECADE_RE = new RegExp(`\\b(?:(between\\s+)?(${DECADE_NUM})\\s*((?:[-\u2013\u2014~]|to|and))\\s*)?(?:(${DECADE_NUM})\\s+)?(?:full\\s+)?decades?\\b`, 'gi');
 // The product's own age, not the candidate's bar: "the platform has run for two
 // decades in production" (#8922). The history verb has to lead the mention and
 // "in production" has to follow it, so a candidate's own tenure still counts:
@@ -521,9 +521,16 @@ function mentionsIn(sentence, sectionKind) {
     const at = m.index ?? 0;
     // "You have been building services for a decade" is the candidate's own
     // tenure, however the verb is spelled; the history reading needs a subject
-    // other than the person being addressed.
+    // other than the person being addressed. Only a "you" in the same clause as
+    // the history verb cancels it: "You will join a team whose platform has run
+    // for two decades" is still the platform's age, not the candidate's.
     const lead = sentence.slice(0, at);
-    if ((!/\byou\b/i.test(lead) && DECADE_HISTORY_LEAD.test(lead)) || DECADE_HISTORY_TRAIL.test(sentence.slice(at + m[0].length))) continue;
+    const history = DECADE_HISTORY_LEAD.exec(lead);
+    if (history) {
+      const clause = lead.slice(0, history.index).split(/\b(?:and|but|or|while|which|who|whose|that|where|when)\b|[;:,]/i).at(-1) ?? '';
+      if (!/\byou\b/i.test(clause)) continue;
+    }
+    if (DECADE_HISTORY_TRAIL.test(sentence.slice(at + m[0].length))) continue;
     // "1-2 decades" is a range; a bare plural ("decades of experience") is a
     // floor of two, the smallest honest reading, and a bare singular ("a full
     // decade") is one. A decimal count ("1.5 decades") is read as written.

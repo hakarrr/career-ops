@@ -62,6 +62,20 @@ try {
   }
   check(under('A full decade of experience required.'), 10);
 
+  // An unrelated "you" does not turn a platform's age into the candidate's bar.
+  {
+    const req = parseYearsRequirement(under('You will join a team whose platform has run for two decades in production.'));
+    if (req.mentions.length === 0) pass('an unrelated "you" does not make a platform age a bar');
+    else fail(`unrelated you -> ${JSON.stringify(req.mentions.map((m) => m.floor))}`);
+  }
+  // A counted "full decades" keeps both its count and its modifier span.
+  check(under('Two full decades of experience required.'), 20);
+  {
+    const req = parseYearsRequirement(under('No more than two full decades of experience required.'));
+    if (req.mentions.length === 0) pass('"No more than two full decades" is a ceiling, not a bar');
+    else fail(`two full decades ceiling -> ${JSON.stringify(req.mentions.map((m) => m.floor))}`);
+  }
+
   // Mentions are read in the order the text states them: a decade written
   // before the years alternative must not turn the later figure into the bar.
   {
