@@ -119,10 +119,18 @@ export function isStandardName(filenameLower) {
 /**
  * Match a file against every slug a company can carry (companySlug().keys): the
  * first is the folded slug and the rest are legacy slugs that dropped accented
- * letters. A standard-layout name folds accents, so only the folded slug
- * identifies it; matching it against a legacy slug ("caf" for Café) could claim
- * another company's file ("031-caf-cv-..." belongs to CAF). Legacy slugs apply
- * to non-standard names only.
+ * letters.
+ *
+ * The legacy slugs are a FALLBACK, tried only after the folded one, and they
+ * apply to standard-layout names too. They have to: before the fold mapped ø,
+ * ß, ł, đ and æ, a standard name carried the slug that dropped those letters
+ * ("007-rsted-cv-..."), and those files are still in output/. Trying only the
+ * folded slug hid every one of them. The cost is the ambiguity this comment
+ * used to call fatal: for "Café" the legacy key "caf" can now claim
+ * "031-caf-cv-...", which is also CAF's own name. It is accepted because the
+ * folded key is tried first and wins, and because callers narrow by report
+ * number (namesOtherReport) so the two only meet when a company name is matched
+ * without one.
  *
  * @param {(filenameLower: string, slug: string) => boolean} matcher
  * @param {string} filenameLower
@@ -131,7 +139,6 @@ export function isStandardName(filenameLower) {
 export function matchesCompanyKeys(matcher, filenameLower, keys) {
   const [folded, ...legacy] = keys;
   if (matcher(filenameLower, folded)) return true;
-  if (isStandardName(filenameLower)) return false;
   return legacy.some((key) => matcher(filenameLower, key));
 }
 
