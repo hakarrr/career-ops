@@ -70,3 +70,14 @@ test('a monthly lakh floor is unreadable, while annual lakh floors keep their va
   assert.equal(profileFloor({ compensation: { minimum: '6 lakh', currency: 'INR' } }).value, 600000);
   assert.equal(profileFloor({ compensation: { minimum: '18-24 LPA', currency: 'INR' } }).value, 1800000);
 });
+
+test('an attached lakh unit is on the monthly cadence too', () => {
+  assert.equal(profileFloor({ compensation: { minimum: '6lakh per month', currency: 'INR' } }).value, null);
+  assert.equal(profileFloor({ compensation: { minimum: '6lakh', currency: 'INR' } }).value, 600000);
+});
+
+test('an annual floor keeps its value when a note describes the payroll', () => {
+  assert.equal(profileFloor({ compensation: { minimum: '6 lakh per annum (paid monthly)', currency: 'INR' } }).value, 600000);
+  const scored = scoreComp(extractJdComp('Compensation: ₹18 - ₹24 LPA'), profileFloor({ compensation: { minimum: '6 lakh per annum (paid monthly)' } }));
+  assert.deepEqual([scored.score, scored.unknown], [5, false], scored.evidence);
+});
