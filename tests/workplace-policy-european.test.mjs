@@ -54,3 +54,50 @@ test('English labels keep their result', () => {
   assert.equal(gate('Barcelona (Hybrid)').reason, 'onsite_location_allowed');
   assert.equal(gate('Madrid, Spain (not remote)').eligible, false);
 });
+
+test('partial remote work is hybrid, so it needs the on-site place', () => {
+  for (const loc of ['Télétravail partiel - Madrid', 'Teletrabajo parcial - Madrid', 'Teletrabalho parcial - Madrid']) {
+    assert.equal(gate(loc).eligible, false, loc);
+  }
+  assert.equal(gate('Barcelona - Télétravail partiel').reason, 'onsite_location_allowed');
+  // Full remote in the same language keeps the remote path.
+  assert.equal(gate('Télétravail - Spain').reason, 'remote_region_allowed');
+});
+
+test('the French label à distance is a remote label', () => {
+  assert.equal(gate('À distance - Spain').reason, 'remote_region_allowed');
+  // Ordinary prose about a distance is not a work mode.
+  assert.equal(gate('Madrid, Spain - a distance of the office').eligible, false);
+});
+
+test('a country keeps the spelling its own language gives it', () => {
+  // fold() leaves "ł" alone, so "Włochy" needs its own alias beside "wlochy".
+  const us = buildWorkplacePolicy({ onsite_locations: ['Austin'], remote_countries: ['United States'], remote_regions: ['Europe'] });
+  for (const loc of ['Remoto - Włochy', 'Remoto - Italia']) {
+    assert.equal(us(loc).eligible, false, loc);
+    assert.equal(us(loc).reason, 'remote_country_restricted', loc);
+  }
+});
+
+test('the hyphenated French country names are countries too', () => {
+  const nl = buildWorkplacePolicy({ onsite_locations: ['Amsterdam'], remote_countries: ['Netherlands'], remote_regions: ['Europe'] });
+  assert.equal(nl('Remote - Pays-Bas').reason, 'remote_region_allowed');
+  assert.equal(nl('Remote - Pays Bas').reason, 'remote_region_allowed');
+  const gb = buildWorkplacePolicy({ onsite_locations: ['London'], remote_countries: ['United Kingdom'], remote_regions: ['Europe'] });
+  assert.equal(gb('Remote - Royaume-Uni').reason, 'remote_region_allowed');
+  assert.equal(gb('Remote - Royaume Uni').reason, 'remote_region_allowed');
+});
+
+test('a work-mode phrase is not read as a country code', () => {
+  // "på distans" folds to "pa distans", and "pa" is Panama's ISO code.
+  assert.equal(gate('På distans - Spain').reason, 'remote_region_allowed');
+  assert.equal(gate('På distans, Spanien').reason, 'remote_region_allowed');
+  assert.equal(gate('Distansarbete - Spain').reason, 'remote_region_allowed');
+});
+
+test('Portuguese negators keep a remote label from counting', () => {
+  for (const loc of ['Madrid, Spain - não remoto', 'Madrid, Spain, sem teletrabalho']) {
+    assert.equal(gate(loc).eligible, false, loc);
+  }
+  assert.equal(gate('Teletrabalho - Spain').reason, 'remote_region_allowed');
+});

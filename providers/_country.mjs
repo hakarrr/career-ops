@@ -121,8 +121,8 @@ const COUNTRY_ALIASES = [
     CH: 'schweiz|suisse|suiza|svizzera|zwitserland|szwajcaria|suica',
     ES: 'spanien|espagne|spagna|espanha|spanje|hiszpania',
     FR: 'frankreich|francia|frankrijk|frankrike|francja|franca',
-    IT: 'italien|italia|italie|wlochy',
-    NL: 'niederlande|paises bajos|pays bas|paesi bassi|nederland|nederlanderna|holandia|paises baixos',
+    IT: 'italien|italia|italie|wlochy|włochy',
+    NL: 'niederlande|paises bajos|pays bas|pays-bas|paesi bassi|nederland|nederlanderna|holandia|paises baixos',
     BE: 'belgien|belgica|belgique|belgio|belgie|belgia',
     SE: 'schweden|suecia|suede|svezia|zweden|sverige|szwecja',
     PL: 'polen|polonia|pologne|polska',
@@ -132,7 +132,7 @@ const COUNTRY_ALIASES = [
     FI: 'finnland|finlandia|finlande|suomi',
     IE: 'irland|irlanda|irlande|ierland|irlandia',
     CZ: 'tschechien|republica checa|republique tcheque|repubblica ceca|tsjechie|tjeckien|czechy|cesko',
-    GB: 'reino unido|royaume uni|regno unito|verenigd koninkrijk|storbritannien|wielka brytania',
+    GB: 'reino unido|royaume uni|royaume-uni|regno unito|verenigd koninkrijk|storbritannien|wielka brytania',
     GR: 'griechenland|grecia|grece|griekenland|grekland|grecja',
     HU: 'ungarn|hungria|hongrie|ungheria|hongarije|ungern|wegry|magyarorszag',
     RO: 'rumanien|rumania|roumanie|romenia|roemenie|rumunia',
@@ -222,6 +222,38 @@ const uspsStateCodesBeatingIso = (text) => {
 // Two- and three-letter pieces of a "City, ST" name are the city, not a
 // country. "St Louis, MO" is Missouri. "Remote Germany, DE" still names
 // Germany through the country word, which the name matcher still records.
+// "Home based - Worldwide" is how some Greenhouse boards (Canonical) label
+// remote roles; Greenhouse sends no workplaceType to say so. "Office based"
+// stays an office marker (OFFICE below).
+// Words for the same ideas in German, Spanish, French, Italian, Portuguese,
+// Dutch, Swedish and Polish, accent-folded like the text they are tested on.
+// "à distance" folds to a phrase that also reads as English prose, so the
+// French telework word is the only one listed for French; the folded label is
+// read on its own below, where a location string can only be that label.
+const REMOTE_LOCAL = 'remoto|trabajo remoto|trabalho remoto|home ?office|telearbeit|teletravail|teletrabajo|teletrabalho|lavoro da remoto|da remoto|thuiswerk|op afstand|distansarbete|hemarbete|pa distans|praca zdalna|zdalnie';
+// Partial remote work is hybrid work: "télétravail partiel", "teilweise
+// homeoffice" and their equivalents describe a split week, so they take the
+// office path and are checked against onsite_locations.
+const OFFICE_LOCAL = 'hybride|hibrido|ibrido|hybrydowa|hybrydowo|hybridarbete|teilweise home ?office|teletravail partiel|teletrabajo parcial|teletrabalho parcial|lavoro parziale da remoto|thuiswerk deels|delvis distansarbete|vor ort|presencial|sur site|sur place|presentiel|in sede|in presenza|op locatie|pa plats|stacjonarnie';
+const REMOTE_WORDS = `remote|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
+const OFFICE_WORDS = `hybrid|on[ -]?site|in[ -]?office|office[ -]?based|${OFFICE_LOCAL}`;
+const REMOTE = new RegExp(String.raw`\b(?:${REMOTE_WORDS})\b`);
+// "À distance" is how French boards label a remote role. Folded it is "a
+// distance", which is also ordinary English prose ("within a distance of"), so
+// it is read only where the location string is that label.
+const REMOTE_LABEL_FR = /(?:^|[-\u2013\u2014,:(]\s*)a distance(?=\s*(?:$|[-\u2013\u2014,):]))/;
+// A work-mode phrase names no place, but its letters can read as a country code:
+// "på distans" folds to "pa distans", and "pa" is Panama. The phrase is removed
+// before a location string's ISO tokens are read.
+const WORK_MODE_PHRASE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${REMOTE_WORDS}|${OFFICE_WORDS})(?![\p{L}\p{N}])`, 'gu');
+const stripWorkMode = (text) => text.replace(WORK_MODE_PHRASE, ' ').replace(/\s+/g, ' ').trim();
+// Mirror scan.mjs's titleSignalsRemote marker: "Remote Sensing" describes a
+// discipline, not a work arrangement. The policy must not convert an office
+// job outside onsite_locations into an eligible country-wide remote role.
+const REMOTE_TITLE = new RegExp(String.raw`(?<![a-z])(?:remote|${REMOTE_LOCAL})(?=$|\s*[^a-z\s]|\s+in\b)`);
+const NOT_REMOTE = new RegExp(String.raw`\b(?:non|not|no|nao|sem|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*(?:remote|${REMOTE_LOCAL})\b`);
+const OFFICE = new RegExp(String.raw`\b(?:${OFFICE_WORDS})\b`);
+
 const cityHeadIsoTokens = (segment) => {
   const place = segment.replace(/\s*\(hybrid\)\s*$/, '').trim();
   const parts = place.split(',').map(part => part.trim()).filter(Boolean);
@@ -244,7 +276,8 @@ const countries = (text, codes = false) => {
       if (!segment) continue;
       const stateCodes = uspsStateCodesBeatingIso(withoutTrailingHybrid(segment));
       const cityTokens = cityHeadIsoTokens(segment);
-      for (const token of segment.split(/[,;/|()\s-]+/)) {
+      // A work-mode word is not a place name, so it cannot name a country.
+      for (const token of stripWorkMode(segment).split(/[,;/|()\s-]+/)) {
         if (stateCodes.has(token) || cityTokens.has(token)) continue;
         if (/^[a-z]{2,3}$/.test(token) && !PROSE_WORD_CODES.has(token)) {
           const name = fold(countryNameFromIso(token));
@@ -443,22 +476,6 @@ export function namesPlaceOutsideHome(location, home, namesUsState = false) {
   return named.length > 0 && !named.some(codes => codes.some(code => home.has(code)));
 }
 
-// "Home based - Worldwide" is how some Greenhouse boards (Canonical) label
-// remote roles; Greenhouse sends no workplaceType to say so. "Office based"
-// stays an office marker (OFFICE below).
-// Words for the same ideas in German, Spanish, French, Italian, Portuguese,
-// Dutch, Swedish and Polish, accent-folded like the text they are tested on.
-// "à distance" folds to a phrase that also reads as English prose, so the
-// French telework word is the only one listed for French.
-const REMOTE_LOCAL = 'remoto|trabajo remoto|trabalho remoto|home ?office|telearbeit|teletravail|teletrabajo|teletrabalho|lavoro da remoto|da remoto|thuiswerk|op afstand|distansarbete|hemarbete|pa distans|praca zdalna|zdalnie';
-const OFFICE_LOCAL = 'hybride|hibrido|ibrido|hybrydowa|hybrydowo|hybridarbete|teilweise home ?office|vor ort|presencial|sur site|sur place|presentiel|in sede|in presenza|op locatie|pa plats|stacjonarnie';
-const REMOTE = new RegExp(String.raw`\b(?:remote|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL})\b`);
-// Mirror scan.mjs's titleSignalsRemote marker: "Remote Sensing" describes a
-// discipline, not a work arrangement. The policy must not convert an office
-// job outside onsite_locations into an eligible country-wide remote role.
-const REMOTE_TITLE = new RegExp(String.raw`(?<![a-z])(?:remote|${REMOTE_LOCAL})(?=$|\s*[^a-z\s]|\s+in\b)`);
-const NOT_REMOTE = new RegExp(String.raw`\b(?:non|not|no|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*(?:remote|${REMOTE_LOCAL})\b`);
-const OFFICE = new RegExp(String.raw`\b(?:hybrid|on[ -]?site|in[ -]?office|office[ -]?based|${OFFICE_LOCAL})\b`);
 const plain = (v) => fold(v).replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag)).replace(/&nbsp;|&#160;/g, ' ').replace(/\s+/g, ' ');
 
 function excludedHome(text, homes) {
@@ -666,7 +683,7 @@ export function buildWorkplacePolicy(policy) {
     }
     const structuredOffice = OFFICE.test(loc) || OFFICE.test(workplace) || OFFICE.test(heading);
     const remote = !structuredOffice && !NOT_REMOTE.test(loc) && !NOT_REMOTE.test(heading)
-      && (REMOTE.test(loc) || workplace === 'remote' || offer.isRemote === true || (!workplace && REMOTE_TITLE.test(heading)));
+      && (REMOTE.test(loc) || REMOTE_LABEL_FR.test(loc) || workplace === 'remote' || offer.isRemote === true || (!workplace && REMOTE_TITLE.test(heading)));
     if (!remote) {
       // Each place needs its own city and country. Berlin, TX does not borrow
       // Germany from another place in the same posting.
