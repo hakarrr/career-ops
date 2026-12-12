@@ -36,6 +36,13 @@ test('doubled whitespace in a spelling variant still canonicalizes', () => {
   assert.equal(canonicalize('Hugging  Face'), 'Hugging Face');
 });
 
+test('a doubled space inside a posting still reads the skill', () => {
+  assert.deepEqual([...extractSkills('Next  JS')], ['Next.js']);
+  assert.deepEqual([...extractSkills('5 years of Hugging  Face and Power  BI')], ['Hugging Face', 'Power BI']);
+  assert.deepEqual([...extractSkills('Next\tJS')], ['Next.js']);
+  assert.deepEqual(extractJdSkills(jd('Experience with Next  JS and ML  Ops')), ['Next  JS', 'ML  Ops']);
+});
+
 test('ASP.NET is its own skill and does not become .NET', () => {
   assert.deepEqual([...extractSkills('ASP.NET Core')], ['ASP.NET']);
   assert.deepEqual([...extractSkills('.NET 8')], ['.NET']);

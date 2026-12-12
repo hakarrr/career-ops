@@ -233,8 +233,14 @@ const SAFE_CERT_PATTERN = /(?<!\w)SAFe(?!\w)/;
 // needs one BEFORE the dot), so C++/C#/.NET would never match standalone.
 // (?<!\w)/(?!\w) are equivalent to \b for word-char edges and correct for
 // symbol edges.
+// A posting writes a spaced token with a doubled space as readily as with one
+// ("Next  JS"), so the gap between a token's words matches a run of whitespace.
+// The token list stays the only table of spellings and canonicalize collapses
+// the run, so the match still resolves to the display form (#8922).
+const spaced = (token) => token.replace(/ /g, '\\s+');
+
 export const SKILL_PATTERN = new RegExp(
-  '(?<!\\w)(?:' + SKILL_TOKENS.join('|') + ')(?!\\w)',
+  '(?<!\\w)(?:' + SKILL_TOKENS.map(spaced).join('|') + ')(?!\\w)',
   'gi'
 );
 
