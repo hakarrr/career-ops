@@ -25,9 +25,22 @@ export const SKILL_TOKENS = [
   'JavaScript', 'TypeScript', 'Python3', 'Python', 'Ruby', 'Java', 'Golang', 'Rust', 'PHP',
   'Kotlin', 'Swift', 'Scala', 'Elixir', 'C\\+\\+', 'C#', 'C Sharp', '\\.NET', 'dotnet', 'SQL',
   // Frontend / frameworks
-  'React Native', 'ReactJS', 'React', 'Angular', 'Vue\\.?js', 'Svelte', 'Next\\.?js',
+  // A bare "Vue" is also the French noun ("une vue d'ensemble", "vue sur la mer",
+  // "point de vue"), so it does not match before d/de/des/du/sur or after a
+  // French determiner, adjective or preposition (de/du/une/la/bonne/par, ...);
+  // a version digit after it ("expérience de Vue 3") is the framework again.
+  // "en Vue" ("applications en Vue") is a technical mention - the noun use
+  // "en vue" continues with de/du and the lookahead already rejects those.
+  // "en" is a noun context too
+  // ("une vue en plongée") but also a real technical mention ("applications
+  // Vue en production"), so "Vue en" is rejected only when what follows is not
+  // a deployment word (production, développement, dev, équipe, test).
+  // "Next JS", "Node JS", "React JS", "Vue JS" and a bare "Vue" are how many
+  // postings write these frameworks. Unlisted, the space splits the name in
+  // jd-skill-gap ("Next", "JS"), and a CV that writes "Next.js" then misses it.
+  'React Native', 'ReactJS', 'React JS', 'React', 'Angular', 'Vue\\.?js', 'Vue JS', '(?:Vue(?=\\s+\\d)|(?<!\\b(?:de|du|des|une|un|la|le|les|cette|ce|cet|mon|ma|ton|ta|son|sa|par|bon|bonne|beau|bel|belle|nouveau|nouvel|nouvelle|meilleur|meilleure|autre|tout|toute|m\\u00eame|meme|seul|seule|petit|petite|grand|grande|premier|premi\\u00e8re|premiere)\\s+)Vue(?!\\s+(?:d|de|des|du|sur)(?!\\w)|\\s+d[\'\u2019])(?!\\s+en(?!\\w)(?!\\s*(?:production|d\\u00e9veloppement|developpement|dev|\\u00e9quipe|equipe|test)(?!\\w))))', 'Svelte', 'Next\\.?js', 'Next JS',
   'Django', 'Flask', 'FastAPI', 'Rails', 'Laravel', 'Symfony', 'Spring',
-  'Node\\.?js', 'NodeJS',
+  'Node\\.?js', 'NodeJS', 'Node JS', 'ASP\\.NET',
   // Data stores
   'MongoDB', 'Mongo', 'MySQL', 'PostgreSQL', 'Postgres', 'Redis', 'Elasticsearch',
   'Snowflake', 'BigQuery', 'Databricks', 'DynamoDB', 'Cassandra',
@@ -64,11 +77,11 @@ export const SKILL_TOKENS = [
   // The noun is just as common in that prose, but it is also the skill's name,
   // so it is matched outside this list, and only where it names the skill: see
   // FINE_TUNING_PATTERN.
-  'HuggingFace', 'sklearn',
+  'HuggingFace', 'Hugging-Face', 'ML Ops', 'ML-Ops', 'sklearn',
   'Retrieval-Augmented Generation', 'Retrieval Augmented Generation',
   'Large Language Models?', 'Natural Language Processing',
   // Analytics / enterprise
-  'Tableau', 'Power BI', 'Looker', 'Salesforce', 'SAP', 'Oracle',
+  'Tableau', 'Power BI', 'PowerBI', 'Looker', 'Salesforce', 'SAP', 'Oracle',
   // Work tracking and design (added 2026-12-03, with 'Git', 'Linux',
   // 'Machine Learning' and 'Oracle' above and EXCEL_SKILL_PATTERN below).
   // jd-skill-gap drops a requirement's capitalized first word unless this list
@@ -220,22 +233,8 @@ const SAFE_CERT_PATTERN = /(?<!\w)SAFe(?!\w)/;
 // needs one BEFORE the dot), so C++/C#/.NET would never match standalone.
 // (?<!\w)/(?!\w) are equivalent to \b for word-char edges and correct for
 // symbol edges.
-// Spellings that name a skill but are not its display form: how postings write
-// a joined name with a space or a hyphen (#8817). They join SKILL_PATTERN so
-// every reader that iterates it sees them, and resolve through CANONICAL below,
-// so DISPLAY keeps only the canonical spellings and no bogus key is derived
-// from a character class.
-const ALIAS_TOKENS = [
-  'Next\\s+JS', 'Node\\s+JS', 'Vue\\s+JS',
-  'ML[\\s-]Ops', 'Hugging[- ]Face', 'ASP\\.NET',
-  // 'Power BI' is spelled 'PowerBI' just as often, and the spaced token above
-  // requires the space, so a CV that writes 'PowerBI' could not cover a posting
-  // that asks for 'Power BI' (CodeRabbit on #8993).
-  'PowerBI',
-];
-
 export const SKILL_PATTERN = new RegExp(
-  '(?<!\\w)(?:' + [...ALIAS_TOKENS, ...SKILL_TOKENS].join('|') + ')(?!\\w)',
+  '(?<!\\w)(?:' + SKILL_TOKENS.join('|') + ')(?!\\w)',
   'gi'
 );
 
@@ -356,14 +355,6 @@ export const DISPLAY = Object.fromEntries(
 // failure mode. Every entry here maps spellings of the SAME skill.
 export const CANONICAL = {
   'k8s': 'Kubernetes',
-  // The spaced and hyphenated spellings of ALIAS_TOKENS above, so "Next JS"
-  // meets a CV that writes "Next.js" and "ML Ops" meets "MLOps" (#8817).
-  // 'asp.net' stays its own skill: it is a framework, not another way of
-  // writing '.NET', and folding the two hid the gap in both directions.
-  'next js': 'Next.js', 'node js': 'Node.js', 'vue js': 'Vue.js',
-  'ml ops': 'MLOps', 'ml-ops': 'MLOps',
-  'hugging-face': 'Hugging Face',
-  'asp.net': 'ASP.NET',
   'golang': 'Go',
   'postgres': 'PostgreSQL',
   'nodejs': 'Node.js', 'node.js': 'Node.js', 'nodejs.': 'Node.js',
@@ -398,7 +389,10 @@ export const CANONICAL = {
   // AI / ML (2026-10-04): the other spellings listed after the Data / ML / AI
   // tokens. Each lands on the display name its sibling token already resolves
   // to, so the known-skills set and the gap list meet however the CV spells it.
-  'huggingface': 'Hugging Face',
+  'huggingface': 'Hugging Face', 'hugging-face': 'Hugging Face',
+  'ml ops': 'MLOps', 'ml-ops': 'MLOps',
+  'react js': 'React', 'vue': 'Vue.js', 'vue js': 'Vue.js',
+  'next js': 'Next.js', 'node js': 'Node.js',
   'sklearn': 'scikit-learn',
   'large language model': 'LLMs', 'large language models': 'LLMs',
   'retrieval-augmented generation': 'RAG', 'retrieval augmented generation': 'RAG',
@@ -478,8 +472,8 @@ export const CANONICAL = {
  * @returns {string}
  */
 export function canonicalize(token) {
-  // Aliases are matched with flexible whitespace ("Next  JS"), so the lookup
-  // key collapses runs of it before reading the maps (#8922).
+  // A spelling variant can reach here with doubled whitespace ("Next  JS"), and
+  // every alias key above is single-spaced, so collapse the runs first (#8922).
   const key = token.toLowerCase().replace(/\s+/g, ' ');
   // Alias map first (k8s → Kubernetes), then display casing from the token
   // list (graphql → GraphQL, pytorch → PyTorch) — never title-case, which
