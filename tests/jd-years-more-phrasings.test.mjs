@@ -75,6 +75,19 @@ test('more cue words before "Exp." keep the sentence whole', () => {
   assert.equal(parseYearsRequirement('Nice-to-have Exp. 3 years.').status, 'preferred-only');
 });
 
+test('every word in the bare-figure list keeps "Exp." in its sentence', () => {
+  // The guard is built from BARE_FIGURE_WORDS, so a spelling the list holds
+  // cannot detach the figure. "Preferably Exp. 3 years in sales." used to split
+  // after "Exp." and read the 3 as a required minimum.
+  for (const lead of ['Preferably', 'Prefer', 'Ideally', 'Desirable', 'Desired', 'Bonus', 'Nice-to-have']) {
+    const r = parseYearsRequirement(`${lead} Exp. 3 years in sales.`);
+    assert.equal(r.status, 'preferred-only', lead);
+    assert.equal(r.mentions[0].quote, `${lead} Exp. 3 years in sales.`, lead);
+  }
+  // A word that only joins a figure to its cue still ends the sentence there.
+  assert.equal(parseYearsRequirement('3 years of exp. Acme was founded in 2010.').status, 'stated');
+});
+
 test('"half of a decade" is five years', () => {
   const r = parseYearsRequirement('half of a decade of experience');
   assert.equal(r.min, 5);

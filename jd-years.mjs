@@ -276,6 +276,30 @@ function toLines(input) {
   return lines;
 }
 
+const BARE_FIGURE_WORDS = new Set(['preferred', 'preferably', 'prefer', 'ideally', 'ideal', 'required', 'nice', 'nice-to-have', 'to', 'have', 'plus', 'bonus', 'desired', 'desirable', 'optional', 'a', 'is', 'are', 'but', 'and', 'or', 'better', 'minimum', 'min', 'max', 'of']);
+
+const escapeRegex = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The words that can lead a bare figure ("preferably 5+", "minimum 3") are the
+// same words that keep "Exp." from ending the sentence, so the sentence split
+// reads its guard from that one list: a word added there cannot be forgotten
+// here. "Preferably Exp. 3 years in sales." detached the figure while
+// "Preferred Exp." stayed whole, and the figure then read as required.
+// A word that only joins a figure to its cue ("3 years of exp.") still ends the
+// sentence at "Exp."; only the words that name a preference or a requirement
+// keep it whole. That is the one exception to reading the guard from the list.
+const CONNECTIVE_WORDS = new Set(['a', 'is', 'are', 'but', 'and', 'or', 'of', 'to', 'have', 'better']);
+const EXP_GUARD = [...BARE_FIGURE_WORDS]
+  .filter((word) => !CONNECTIVE_WORDS.has(word))
+  .map((word) => `[${word[0].toUpperCase()}${word[0]}]${escapeRegex(word.slice(1))}`)
+  .join('|');
+const SENTENCE_SPLIT = new RegExp(
+  String.raw`(?<=[a-z0-9)]{2}[.!?])(?<!\b(?:approx|appr|est|ca|min|max|no|vs|incl|excl|[Ee]xp)[.])\s+(?=[A-Z("0-9])`
+  + String.raw`|;\s+`
+  + String.raw`|(?<=\b\w+\s+[Ee]xp[.])(?<!\b(?:${EXP_GUARD})\s+[Ee]xp[.])\s+(?=[A-Z("0-9])`
+  + String.raw`|\s+[•·]\s+`
+  + String.raw`|(?<=[。！？；])`,
+);
+
 /**
  * Sentence split that leaves abbreviations ("B.S.", "e.g.", "U.S.") whole:
  * a leading "Exp." abbreviation stays ("Exp. 3-5 years"), a trailing one ends
@@ -286,7 +310,7 @@ function toLines(input) {
  * @param {string} line
  */
 function sentences(line) {
-  return line.split(/(?<=[a-z0-9)]{2}[.!?])(?<!\b(?:approx|appr|est|ca|min|max|no|vs|incl|excl|[Ee]xp)[.])\s+(?=[A-Z("0-9])|;\s+|(?<=\b\w+\s+[Ee]xp[.])(?<!\b(?:[Pp]referred|[Rr]equired|[Dd]esired|[Mm]in(?:imum)?|[Mm]ax(?:imum)?|[Ee]xperience|[Bb]onus|[Nn]ice-to-have|[Ii]deally|[Ii]deal|[Pp]lus)\s+[Ee]xp[.])\s+(?=[A-Z("0-9])|\s+[•·]\s+|(?<=[。！？；])/).map(s => s.trim()).filter(Boolean);
+  return line.split(SENTENCE_SPLIT).map(s => s.trim()).filter(Boolean);
 }
 
 /**
@@ -359,7 +383,6 @@ function latinHeadingKind(line, item) {
  * @param {'required'|'preferred'|'unclear'} fallback
  * @returns {'required'|'preferred'|'unclear'}
  */
-const BARE_FIGURE_WORDS = new Set(['preferred', 'preferably', 'prefer', 'ideally', 'ideal', 'required', 'nice', 'to', 'have', 'plus', 'bonus', 'desired', 'desirable', 'optional', 'a', 'is', 'are', 'but', 'and', 'or', 'better', 'minimum', 'min', 'max', 'of']);
 
 function mentionKind(sentence, at, fallback) {
   /** @type {{pos: number, kind: 'required'|'preferred'}[]} */
