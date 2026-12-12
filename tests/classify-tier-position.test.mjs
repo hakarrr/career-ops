@@ -103,6 +103,10 @@ try {
   // The bridge noun in a later clause names the person the role sits beside:
   // "Office of the Jr. Program Director" is where an intern works (#8922).
   check('Intern, Office of the Jr. Program Director', 'intern');
+  // An entry-level role word of its own keeps its level when the new "Jr."
+  // bridge follows: an associate role in the director's office is not the
+  // director's (#8990 review).
+  check('Administrative Associate, Office of the Jr. Program Director', 'entry');
   // An en or em dash separates clauses with or without spaces around it; only
   // an unspaced hyphen is part of a word (#8922).
   check('Intern—Office of the Jr. Program Director', 'intern');
