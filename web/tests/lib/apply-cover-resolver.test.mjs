@@ -438,15 +438,19 @@ test('an accented company is found under both its folded and its legacy slug', a
   assert.deepEqual(companySlug('Acme Co').keys, ['acme-co']);
 });
 
-test('a legacy key never claims a standard-layout file or a kind word (#6667)', async () => {
+test('a legacy key resolves a standard-layout file written before the fold, but never a kind word (#6667)', async () => {
   const { companySlug } = await import('../../src/lib/company-slug.mjs');
   const { matchesTailoredCover, matchesTailoredCv, matchesCompanyKeys } = await import('../../src/lib/apply/cv-match.mjs');
-  // "Café" has the legacy key "caf"; the company CAF owns this standard name.
+  // "Café" has the legacy key "caf", and a CV written for it before the fold
+  // carries that key in the standard layout. The folded key still wins first.
   const cafe = companySlug('Café');
   assert.deepEqual(cafe.keys, ['cafe', 'caf']);
-  assert.equal(matchesCompanyKeys(matchesTailoredCv, '031-caf-cv-dana-quinn-2026-11-09.pdf', cafe.keys), false);
-  assert.equal(matchesCompanyKeys(matchesTailoredCover, '031-caf-cover-dana-quinn-2026-11-09.pdf', cafe.keys), false);
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '031-caf-cv-dana-quinn-2026-11-09.pdf', cafe.keys), true);
+  assert.equal(matchesCompanyKeys(matchesTailoredCover, '031-caf-cover-dana-quinn-2026-11-09.pdf', cafe.keys), true);
   assert.equal(matchesCompanyKeys(matchesTailoredCv, '031-cafe-cv-dana-quinn-2026-11-09.pdf', cafe.keys), true);
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '031-cafe-cv-dana-quinn-2026-11-09.pdf', ['caf', 'cafe']), true);
+  // A standard name for some other company is still not claimed.
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '031-acme-cv-dana-quinn-2026-11-09.pdf', cafe.keys), false);
   // A legacy key that is a kind word is dropped, so "CVé" cannot pick up any cv-*.pdf.
   assert.deepEqual(companySlug('CVé').keys, ['cve']);
   assert.deepEqual(companySlug('Coveré').keys, ['covere']);
@@ -470,14 +474,29 @@ test('a standard cover is selected by the row\'s report number, not a role token
   );
 });
 
-test('Zoë does not claim a standard file written for Zo (#6667)', async () => {
+test('a standard file written under the pre-fold slug still resolves (Zoë/Zo, #6667)', async () => {
   const { companySlug } = await import('../../src/lib/company-slug.mjs');
   const { matchesTailoredCover, matchesTailoredCv, matchesCompanyKeys } = await import('../../src/lib/apply/cv-match.mjs');
   const { keys } = companySlug('Zoë');
   assert.deepEqual(keys, ['zoe', 'zo']);
-  assert.equal(matchesCompanyKeys(matchesTailoredCv, '024-zo-cv-jane-smith-2026-11-07.pdf', keys), false);
-  assert.equal(matchesCompanyKeys(matchesTailoredCover, '024-zo-cover-jane-smith-2026-11-07.pdf', keys), false);
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '024-zo-cv-jane-smith-2026-11-07.pdf', keys), true);
+  assert.equal(matchesCompanyKeys(matchesTailoredCover, '024-zo-cover-jane-smith-2026-11-07.pdf', keys), true);
   assert.equal(matchesCompanyKeys(matchesTailoredCv, '024-zoe-cv-jane-smith-2026-11-07.pdf', keys), true);
+});
+
+test('a standard CV named with a letter NFKD left whole resolves under both slugs', async () => {
+  const { companySlug } = await import('../../src/lib/company-slug.mjs');
+  const { matchesTailoredCover, matchesTailoredCv, matchesCompanyKeys } = await import('../../src/lib/apply/cv-match.mjs');
+  const { keys } = companySlug('Ørsted');
+  assert.deepEqual(keys, ['orsted', 'rsted']);
+  // Written before the fold: "Ørsted" folded to "rsted" and that is the slug in
+  // the filename. Without the fallback the web showed no CV for this row.
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '007-rsted-cv-dana-quinn-2026-12-12.pdf', keys), true);
+  assert.equal(matchesCompanyKeys(matchesTailoredCover, '007-rsted-cover-dana-quinn-2026-12-12.pdf', keys), true);
+  // Written now, under the folded slug.
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '007-orsted-cv-dana-quinn-2026-12-12.pdf', keys), true);
+  // A row for some other company does not claim either file.
+  assert.equal(matchesCompanyKeys(matchesTailoredCv, '007-acme-cv-dana-quinn-2026-12-12.pdf', keys), false);
 });
 
 test('a legacy cover keeps the unfolded role spelling the writer emits (#6667)', async () => {
