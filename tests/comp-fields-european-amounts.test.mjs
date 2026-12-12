@@ -68,6 +68,13 @@ test('the euro word qualifies its own figure, not every number in the text', () 
   assert.deepEqual(range('45.000 - 60.000 euros per year (2025-2026 pay band)'), [45000, 60000, 'EUR', 'year']);
 });
 
+test('a sentence-ending period ends the figure', () => {
+  assert.deepEqual(range('Salary: euros 60.000.'), [60000, 60000, 'EUR', 'year']);
+  assert.deepEqual(range('Salary: 45.000 euros.'), [45000, 45000, 'EUR', 'year']);
+  assert.deepEqual(range('Salary: 45.000 €.'), [45000, 45000, 'EUR', 'year']);
+  assert.deepEqual(range('Salary: 45.000 - 60.000 euros.'), [45000, 60000, 'EUR', 'year']);
+});
+
 test('a euro mention outside the salary range qualifies nothing', () => {
   assert.equal(parseCompText('Salary: 45.000 - 60.000 per year. Our teams work across the euro-zone.'), null);
   assert.equal(parseCompText('Competitive; founded 2015 in euro-zone'), null);
