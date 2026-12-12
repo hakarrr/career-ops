@@ -2,6 +2,7 @@ package data
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -114,73 +115,160 @@ func isFalseCityState(city, state string) bool {
 	return false
 }
 
-// titleCase returns a UTF-8 rune-aware title-cased version of s:
-// each word is lowercased and its first rune is converted with unicode.ToUpper.
+// locationAcronyms are region, country and city words that stay upper case,
+// the same ones CanonicalizeLocation returns for a one-word value.
+var locationAcronyms = map[string]bool{
+	"usa": true, "us": true, "uk": true, "uae": true, "eu": true,
+	"emea": true, "apac": true, "latam": true, "nyc": true, "ny": true,
+	"sf": true, "dc": true,
+}
+
+// locationConnectors stay lower case inside a place name or a note
+// ("Aix-en-Provence", "Remote (UK or EU)"), unless they begin the text.
+var locationConnectors = map[string]bool{
+	"en": true, "or": true, "and": true, "of": true, "the": true, "de": true, "la": true,
+	"le": true, "del": true, "der": true, "von": true, "van": true,
+	"du": true, "da": true, "di": true,
+}
+
+// titleCase returns a UTF-8 rune-aware title-cased version of s. Each run of
+// letters is lowercased and its first rune upper-cased, so a word after "(",
+// "-", "/" or "." starts a new run ("Remote (EMEA)", "Winston-Salem",
+// "D.C."). A run in locationAcronyms is upper-cased whole, and a connector
+// from locationConnectors stays lower case after the first run. An apostrophe stays
+// inside its run, as before.
 func titleCase(s string) string {
 	words := strings.Fields(s)
+	runs := 0
 	for i, w := range words {
-		runes := []rune(strings.ToLower(w))
-		if len(runes) == 0 {
-			continue
+		var out []rune
+		var run []rune
+		flush := func() {
+			if len(run) == 0 {
+				return
+			}
+			lower := strings.ToLower(string(run))
+			runs++
+			if locationAcronym(lower) {
+				out = append(out, []rune(strings.ToUpper(lower))...)
+			} else if runs > 1 && locationConnectors[lower] {
+				out = append(out, []rune(lower)...)
+			} else {
+				r := []rune(lower)
+				r[0] = unicode.ToUpper(r[0])
+				out = append(out, r...)
+			}
+			run = run[:0]
 		}
-		runes[0] = unicode.ToUpper(runes[0])
-		words[i] = string(runes)
+		for _, r := range w {
+			if unicode.IsLetter(r) || unicode.IsMark(r) || (r == '\'' && len(run) > 0) {
+				run = append(run, r)
+				continue
+			}
+			flush()
+			out = append(out, r)
+		}
+		flush()
+		words[i] = string(out)
 	}
 	return strings.Join(words, " ")
 }
 
-// regionAcronyms are location words written in capitals that must keep them
-// wherever they appear. A region or city abbreviation is canonical after a
-// comma or a dash too: "Remote, USA" title-cased to "Remote, Usa" (#8831).
-var regionAcronyms = map[string]string{
-	"usa": "USA", "uae": "UAE", "emea": "EMEA", "apac": "APAC", "latam": "LATAM",
-	"nyc": "NYC",
+// canonicalRegionPart casings a comma-separated part after the city. A
+// two-letter first word already written in capitals is a state or country code ("TX", "TX / Remote",
+// "NY (Hybrid)"), so it stays upper case - a word that is no known code ("HO CHI MINH")
+// title-cases with the rest.
+func canonicalRegionPart(part string) string {
+	part = strings.TrimSpace(part)
+	if len([]rune(part)) <= 2 {
+		return strings.ToUpper(part)
+	}
+	words := strings.Fields(part)
+	// Case the whole part once, so a connector after a code ("US or Canada")
+	// is not the first run of its own call and keeps its lower case.
+	cased := strings.Fields(titleCase(part))
+	for i, w := range words {
+		if i == 0 && len(words) > 1 && w == strings.ToUpper(w) && len([]rune(w)) == 2 && unicode.IsLetter([]rune(w)[0]) && unicode.IsLetter([]rune(w)[1]) && (regionCodes[w] || locationAcronym(strings.ToLower(w))) {
+			cased[0] = strings.ToUpper(w)
+			continue
+		}
+		// A later letter run written as an uppercase state or province code
+		// ("TX or CA", "TX/CA") keeps its capitals, wherever punctuation sits.
+		// A lowercase run ("tx") keeps the title case, and so does a
+		// connector that stands alone as a word ("TX OR CA"); joined by
+		// punctuation the same letters are the code ("CA/OR" is Oregon).
+		// Pair each raw run with the same-position run of the cased word. Casing
+		// can change byte lengths ("İSTANBUL" -> "İstanbul"), so offsets of the
+		// raw word never index the cased one; only the run sequence aligns.
+		idxs := reLetterRun.FindAllStringIndex(cased[i], -1)
+		rawRuns := reLetterRun.FindAllString(w, -1)
+		if len(idxs) != len(rawRuns) {
+			continue
+		}
+		var b strings.Builder
+		last := 0
+		for j, loc := range idxs {
+			run := rawRuns[j]
+			b.WriteString(cased[i][last:loc[0]])
+			if len([]rune(run)) == 2 && run == strings.ToUpper(run) && regionCodes[run] && (!locationConnectors[strings.ToLower(run)] || len(rawRuns) > 1) {
+				b.WriteString(run)
+			} else {
+				b.WriteString(cased[i][loc[0]:loc[1]])
+			}
+			last = loc[1]
+		}
+		b.WriteString(cased[i][last:])
+		cased[i] = b.String()
+	}
+	return strings.Join(cased, " ")
 }
 
-// isNoiseLocation reports a value that names no place, the same strings the
-// whole-label filter rejects.
-func isNoiseLocation(p string) bool {
-	switch strings.TrimSpace(p) {
-	case "", "—", "-", "N/A":
+// locationAcronym reports whether a lowercased word names a location acronym
+// under Unicode case folding, so "ſf" resolves like "sf" in the same pass and
+// repeated normalization is stable.
+func locationAcronym(w string) bool {
+	if locationAcronyms[w] {
 		return true
+	}
+	for k := range locationAcronyms {
+		if strings.EqualFold(w, k) {
+			return true
+		}
 	}
 	return false
 }
 
-// canonicalWord applies the stable casing rule to one word of a location: a
-// known acronym keeps its capitals, a two-letter word is upper-cased
-// ("tx" -> "TX"), and anything else is title-cased.
-func canonicalWord(word string) string {
-	w := strings.TrimSpace(word)
-	if canon, ok := regionAcronyms[strings.ToLower(w)]; ok {
-		return canon
-	}
-	if len([]rune(w)) <= 2 {
-		return strings.ToUpper(w)
-	}
-	return titleCase(w)
+var reLetterRun = regexp.MustCompile(`\pL+`)
+
+// regionCodes are the US state and Canadian province codes. A two-letter word
+// in capitals that is one of them stays upper case wherever it sits in a part.
+var regionCodes = map[string]bool{
+	"AL": true, "AK": true, "AZ": true, "AR": true, "CA": true, "CO": true,
+	"CT": true, "DE": true, "DC": true, "FL": true, "GA": true, "HI": true,
+	"ID": true, "IL": true, "IN": true, "IA": true, "KS": true, "KY": true,
+	"LA": true, "ME": true, "MD": true, "MA": true, "MI": true, "MN": true,
+	"MS": true, "MO": true, "MT": true, "NE": true, "NV": true, "NH": true,
+	"NJ": true, "NM": true, "NY": true, "NC": true, "ND": true, "OH": true,
+	"OK": true, "OR": true, "PA": true, "RI": true, "SC": true, "SD": true,
+	"TN": true, "TX": true, "UT": true, "VT": true, "VA": true, "WA": true,
+	"WV": true, "WI": true, "WY": true,
+	"AB": true, "BC": true, "MB": true, "NB": true, "NL": true, "NS": true,
+	"NT": true, "NU": true, "ON": true, "PE": true, "QC": true, "SK": true,
+	"YT": true,
 }
 
-// canonicalPart cases one component of a location, which may itself hold two
-// words of casing around a spaced dash ("TX - USA"). ok is false when a word of
-// that component names no place, which rejects the location: "Berlin, TX -
-// N/A" is not a location with a state.
-func canonicalPart(part string) (string, bool) {
-	p := strings.TrimSpace(part)
-	if p == "" {
-		return "", true
-	}
-	if !strings.Contains(p, " - ") {
-		return canonicalWord(p), true
-	}
-	segments := strings.Split(p, " - ")
-	for i, segment := range segments {
-		if isNoiseLocation(segment) {
-			return "", false
+// locationNoisePart reports a comma-separated part that names no place, the
+// same strings the whole-label filter rejects, including one that only a dash
+// segment of the part names ("TX - N/A"). A noise component rejects the whole
+// location: "Berlin, TX - N/A" is not a location with a state (#8831).
+func locationNoisePart(part string) bool {
+	for _, segment := range strings.Split(part, " - ") {
+		s := strings.TrimSpace(segment)
+		if s == "" || s == "—" || s == "-" || strings.EqualFold(s, "n/a") {
+			return true
 		}
-		segments[i] = canonicalWord(segment)
 	}
-	return strings.Join(segments, " - "), true
+	return false
 }
 
 // CanonicalizeLocation normalizes casing and eliminates noise strings from location data.
@@ -190,7 +278,7 @@ func CanonicalizeLocation(raw string) string {
 	// value that skipped this stored "Remote, Tx - Usa" while the statistics
 	// label, canonicalized again, showed "Remote, TX - USA" (#8831).
 	loc := strings.Join(strings.Fields(raw), " ")
-	if loc == "" || loc == "—" || loc == "-" || loc == "N/A" {
+	if loc == "" || loc == "—" || loc == "-" || strings.EqualFold(loc, "n/a") {
 		return ""
 	}
 
@@ -238,8 +326,33 @@ func CanonicalizeLocation(raw string) string {
 			return "Dublin"
 		case "vienna", "wien":
 			return "Vienna"
+		case "usa":
+			return "USA"
+		case "uk":
+			return "UK"
+		case "uae":
+			return "UAE"
+		case "eu":
+			return "EU"
+		case "nyc":
+			return "NYC"
+		case "sf":
+			return "SF"
+		case "la":
+			return "LA"
+		case "emea":
+			return "EMEA"
+		case "apac":
+			return "APAC"
+		case "latam":
+			return "LATAM"
 		default:
-			return canonicalWord(c)
+			// Keep original casing for region codes ("Texas or CA"); a plain
+			// two-letter word ("na") keeps ordinary title case.
+			if len([]rune(c)) > 2 || regionCodes[strings.ToUpper(c)] || locationAcronym(c) {
+				return canonicalRegionPart(strings.TrimSpace(parts[0]))
+			}
+			return titleCase(c)
 		}
 	} else if len(parts) == 2 {
 		city := CanonicalizeLocation(parts[0])
@@ -255,32 +368,35 @@ func CanonicalizeLocation(raw string) string {
 		if state == "" {
 			return city
 		}
-		canonicalState, ok := canonicalPart(state)
-		if !ok {
+		if locationNoisePart(state) {
 			return ""
 		}
-		return city + ", " + canonicalState
+		return city + ", " + canonicalRegionPart(state)
 	}
 
 	// 3+ parts: normalize every component using the stable casing rule and filter false positives.
 	var normalized []string
-	for i, p := range parts {
+	cityDone := false
+	for _, p := range parts {
 		trimmed := strings.TrimSpace(p)
 		if trimmed == "" {
 			continue
 		}
-		if i == 0 {
+		if !cityDone {
+			// The first NONEMPTY component is the city, wherever it sat in the
+			// raw string; an empty leading component must not shift a region
+			// into the city slot (idempotence).
 			city := CanonicalizeLocation(trimmed)
 			if city == "" {
 				return ""
 			}
 			normalized = append(normalized, city)
+			cityDone = true
 		} else {
-			canonical, ok := canonicalPart(trimmed)
-			if !ok {
+			if locationNoisePart(trimmed) {
 				return ""
 			}
-			normalized = append(normalized, canonical)
+			normalized = append(normalized, canonicalRegionPart(trimmed))
 		}
 	}
 	if len(normalized) >= 2 && isFalseCityState(normalized[0], normalized[1]) {
@@ -609,20 +725,22 @@ func median(sorted []float64) float64 {
 // deriveSeniority extracts the seniority level from a raw job title.
 func deriveSeniority(role string) string {
 	r := strings.ToLower(role)
-	if containsWord(r, "chief") || containsWord(r, "vp") || containsWord(r, "svp") || containsWord(r, "evp") || strings.Contains(r, "vice president") || containsWord(r, "head") || containsWord(r, "director") {
+	if containsWord(r, "chief") || containsWord(r, "vp") || containsWord(r, "svp") || containsWord(r, "evp") || strings.Contains(r, "vice president") || containsWord(r, "head") || containsWord(r, "director") ||
+		containsWord(r, "president") || containsWord(r, "cto") || containsWord(r, "ceo") || containsWord(r, "cfo") || containsWord(r, "coo") || containsWord(r, "cio") || containsWord(r, "ciso") || containsWord(r, "cpo") || containsWord(r, "cmo") {
 		return "Executive"
 	}
-	if containsWord(r, "staff") || containsWord(r, "principal") || containsWord(r, "architect") || containsWord(r, "founding") {
+	if containsWord(r, "staff") || containsWord(r, "principal") || containsWord(r, "distinguished") || containsWord(r, "architect") || containsWord(r, "founding") {
 		return "Staff / Principal"
 	}
 	if containsWord(r, "senior") || containsWord(r, "sr") {
 		return "Senior"
 	}
+	if containsWord(r, "junior") || containsWord(r, "jr") || containsWord(r, "intern") || containsWord(r, "interns") || containsWord(r, "internship") || containsWord(r, "internships") || containsWord(r, "student") || containsWord(r, "students") || containsWord(r, "graduate") || containsWord(r, "graduates") ||
+		containsWord(strings.ReplaceAll(r, "-", " "), "entry level") || containsWord(r, "trainee") || containsWord(r, "apprentice") || containsWord(r, "new grad") || containsWord(r, "fresher") || containsWord(r, "freshers") {
+		return "Junior / Entry"
+	}
 	if containsWord(r, "lead") || containsWord(r, "manager") {
 		return "Lead / Manager"
-	}
-	if containsWord(r, "junior") || containsWord(r, "jr") || containsWord(r, "intern") || containsWord(r, "interns") || containsWord(r, "internship") || containsWord(r, "internships") || containsWord(r, "student") || containsWord(r, "students") || containsWord(r, "graduate") || containsWord(r, "graduates") {
-		return "Junior / Entry"
 	}
 	return "Mid-Level"
 }
