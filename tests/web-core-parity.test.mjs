@@ -35,9 +35,14 @@ import * as coreInboxSkip from '../lib/inbox-skip.mjs';
 
 // A checkout without `web/` must not crash here (#3269): the web copies are
 // loaded with import(), never a static import, and the suite skips cleanly when
-// the directory is absent.
-const WEB = join(ROOT, 'web', 'src', 'lib', 'core');
-const hasWeb = existsSync(WEB);
+// the directory is absent. The guard asks whether `web/` itself is there, not
+// whether the mirrored core directory is: a web/ tree that has lost
+// web/src/lib/core is a broken checkout, and letting it skip meant the child
+// suite exited 0 and test-all.mjs reported the parity check as passed. The
+// import below now fails the suite instead (CodeRabbit on #8997).
+const WEB_ROOT = join(ROOT, 'web');
+const hasWeb = existsSync(WEB_ROOT);
+const WEB = join(WEB_ROOT, 'src', 'lib', 'core');
 const load = async (name) => (hasWeb ? import(pathToFileURL(join(WEB, name)).href) : {});
 
 const webAsciiFoldMod = await load('ascii-fold.mjs');
@@ -74,9 +79,9 @@ test('ascii-fold: the web copy folds exactly like the core', { skip: hasWeb ? fa
   for (const value of ACCENTS) {
     assert.equal(webAsciiFold(value), coreAsciiFold(value), value);
     assert.equal(
-      webAsciiFold(value, { punctuation: 'drop' }),
-      coreAsciiFold(value, { punctuation: 'drop' }),
-      `${value} (punctuation: drop)`,
+      webAsciiFold(value, { punctuation: 'delete' }),
+      coreAsciiFold(value, { punctuation: 'delete' }),
+      `${value} (punctuation: delete)`,
     );
   }
 });
