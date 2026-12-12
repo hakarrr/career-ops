@@ -51,6 +51,24 @@ try {
 
   // ── A decade range keeps both bounds ─────────────────────────────────────
   check(under('1–2 decades of experience required.'), 10, 20);
+  // "between … and …" states the same range in words.
+  check(under('Between one and two decades of experience required.'), 10, 20);
+
+  // A modifier before the unit belongs to the span the ceiling check reads.
+  for (const text of ['No more than a full decade of experience required.', 'Up to a full decade of experience required.']) {
+    const req = parseYearsRequirement(under(text));
+    if (req.mentions.length === 0) pass(`${JSON.stringify(text)} is a ceiling, not a bar`);
+    else fail(`${JSON.stringify(text)} -> ${JSON.stringify(req.mentions.map((m) => m.floor))}`);
+  }
+  check(under('A full decade of experience required.'), 10);
+
+  // Mentions are read in the order the text states them: a decade written
+  // before the years alternative must not turn the later figure into the bar.
+  {
+    const req = parseYearsRequirement(under("A decade of experience with a degree, or 5 years of experience with a master's degree."));
+    if (req.mentions.length === 2 && req.mentions.every((m) => m.degreeAlt) && req.min === 5) pass('a decade written first keeps the same degree alternatives as 10 years first');
+    else fail(`decade-then-years -> ${JSON.stringify(req.mentions.map((m) => [m.floor, m.scope]))} (min ${req.min})`);
+  }
 
   // ── A trailing abbreviation still ends a sentence ────────────────────────
   {
