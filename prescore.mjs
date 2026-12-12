@@ -1423,6 +1423,10 @@ export function extractJdComp(jdText) {
       nonAnnual ??= { raw: match[0].trim() };
       return;
     }
+    // Company money with a currency marker of its own: "we raised ₹50 crore" is
+    // a funding round, not pay, and the same check the bare figure gets has to
+    // cover this path too (#8922).
+    if (isFundingFigure(text, match.index, match[0].length)) return;
     // "$100k+": a lower bound with no top. Kept apart so a floor above it is
     // read as "no top to compare", never as "top of band below floor".
     // "A$140,000": the country letters belong to the dollar sign, so an ISO code

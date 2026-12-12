@@ -83,6 +83,14 @@ try {
     const revenue = extractJdComp('Salary: ₹18 lakh\nAnnual revenue: 500 crore').annual;
     if (revenue.length === 1 && revenue[0].min === 1_800_000) pass('a revenue figure in crore adds no salary figure');
     else fail(`revenue → ${JSON.stringify(revenue)}`);
+    // The same sentence with a currency marker of its own takes the other
+    // pass, so it needs the check as well.
+    const marked = extractJdComp('Salary: INR 1200000 per year\nWe raised ₹50 crore in funding.').annual;
+    if (marked.length === 1 && marked[0].min === 1_200_000) pass('a funding round with a currency marker adds no salary figure');
+    else fail(`currency-marked funding → ${JSON.stringify(marked)}`);
+    const markedOnly = extractJdComp('We raised Rs. 50 crore in funding.').annual;
+    if (markedOnly.length === 0) pass('a funding line on its own states no pay');
+    else fail(`funding line → ${JSON.stringify(markedOnly)}`);
     const below = scoreComp(extractJdComp('Salary: INR 1200000 per year\nWe raised 50 crore in funding.'), profileFloor({ compensation: { minimum: '18 lakh', currency: 'INR' } }));
     if (below.score === 1 && !below.unknown) pass('funding does not lift a below-floor posting');
     else fail(`funding against a floor → ${JSON.stringify(below)}`);
