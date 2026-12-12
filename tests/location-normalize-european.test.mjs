@@ -54,6 +54,15 @@ test('hybrid and on-site markers in the local language set the work mode', () =>
   assert.deepEqual(read('Vor Ort'), ['', 'onsite']);
 });
 
+test('a remote suffix does not hide an office marker behind it', () => {
+  assert.deepEqual(read('Madrid (Híbrido) - Remoto'), ['Madrid', 'hybrid']);
+  assert.deepEqual(read('Barcelona (Presencial) - Remoto'), ['Barcelona', 'onsite']);
+  assert.deepEqual(read('Berlin - Homeoffice (Hybrid)'), ['Berlin', 'hybrid']);
+  // A remote marker on its own still sets the remote mode.
+  assert.deepEqual(read('Madrid - Remoto'), ['Madrid', 'remote']);
+  assert.deepEqual(read('Berlin - Homeoffice'), ['Berlin', 'remote']);
+});
+
 test('several places keep one work mode each reading', () => {
   assert.deepEqual(read('Berlin (Hybrid); München (Homeoffice)'), ['Berlin; München', 'hybrid']);
 });

@@ -133,10 +133,10 @@ test('location filter: a US list still rejects a local-language place outside th
 });
 
 test('remote title fallback: reads the local words and their negations', () => {
-  for (const t of ['Entwickler (m/w/d) - Homeoffice', 'Ingénieur Backend - Télétravail', 'Desarrollador Backend (Remoto)', 'Sviluppatore - Lavoro da remoto', 'Ontwikkelaar (Thuiswerk)', 'Programista (praca zdalna)', 'Entwickler Home-Office möglich', 'Dev - 100% à distance']) {
+  for (const t of ['Entwickler (m/w/d) - Homeoffice', 'Ingénieur Backend - Télétravail', 'Desarrollador Backend (Remoto)', 'Sviluppatore - Lavoro da remoto', 'Ontwikkelaar (Thuiswerk)', 'Programista (praca zdalna)', 'Entwickler Home-Office möglich', 'Dev - 100% à distance', 'Engineer (telecommuting)']) {
     assert.equal(titleSignalsRemote(t), true, t);
   }
-  for (const t of ['Entwickler (nicht remote)', 'Ingeniero - No remoto', 'Entwickler (teilweise Homeoffice)', 'Dev, Hybride', 'Desarrollador sin teletrabajo', 'Homeofficeverwaltung Engineer', 'Remote Sensing Engineer']) {
+  for (const t of ['Entwickler (nicht remote)', 'Ingeniero - No remoto', 'Entwickler (teilweise Homeoffice)', 'Dev, Hybride', 'Desarrollador sin teletrabajo', 'Homeofficeverwaltung Engineer', 'Remote Sensing Engineer', 'Engineer (not telecommuting)', 'Engineer (without telecommuting)']) {
     assert.equal(titleSignalsRemote(t), false, t);
   }
   assert.equal(titleSignalsRemote('Program Manager - Remote'), true);

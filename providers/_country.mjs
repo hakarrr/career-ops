@@ -117,7 +117,7 @@ const COUNTRY_ALIASES = [
   // words are separated by "|".
   ...Object.entries({
     DE: 'deutschland|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
-    AT: 'osterreich|autriche|oostenrijk|osterrike',
+    AT: 'osterreich|autriche|oostenrijk|osterrike|ausztria',
     CH: 'schweiz|suisse|suiza|svizzera|zwitserland|szwajcaria|suica',
     ES: 'spanien|espagne|spagna|espanha|spanje|hiszpania',
     FR: 'frankreich|francia|frankrijk|frankrike|francja|franca',
@@ -128,17 +128,23 @@ const COUNTRY_ALIASES = [
     PL: 'polen|polonia|pologne|polska',
     PT: 'portogallo|portugalia',
     DK: 'danemark|dinamarca|danimarca|denemarken|danmark|dania',
-    NO: 'norwegen|noruega|norvege|norvegia|noorwegen|norge',
+    NO: 'norwegen|noruega|norvege|norvegia|noorwegen|norge|norwegia',
     FI: 'finnland|finlandia|finlande|suomi',
     IE: 'irland|irlanda|irlande|ierland|irlandia',
     CZ: 'tschechien|republica checa|republique tcheque|repubblica ceca|tsjechie|tjeckien|czechy|cesko',
-    GB: 'reino unido|royaume uni|royaume-uni|regno unito|verenigd koninkrijk|storbritannien|wielka brytania',
+    GB: 'reino unido|royaume uni|royaume-uni|regno unito|verenigd koninkrijk|storbritannien|wielka brytania|vereinigtes konigreich',
     GR: 'griechenland|grecia|grece|griekenland|grekland|grecja',
     HU: 'ungarn|hungria|hongrie|ungheria|hongarije|ungern|wegry|magyarorszag',
     RO: 'rumanien|rumania|roumanie|romenia|roemenie|rumunia',
     BR: 'brasilien|brasil|bresil|brasile|brazilie|brazylia',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 ].map(([code, name]) => ({ code, name, match: word(name) }));
+// A few alias spellings are everyday words in another language: "franca" is
+// Portugal's spelling of France, but "lingua franca" is English prose that
+// names no country. They still resolve a country label of their own (a config
+// value, an ISO token, a location string), never a mention in a description.
+const PROSE_AMBIGUOUS_ALIASES = new Set(['franca']);
+const PROSE_PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES.filter(c => !PROSE_AMBIGUOUS_ALIASES.has(c.name))];
 const PROSE_WORD_CODES = new Set(['in', 'as', 'at', 'be', 'is', 'it', 'no', 'so', 'to', 'do', 'me', 'my', 'am']);
 // A USPS code in "City, ST", before a US country token, or before a
 // trailing "(Hybrid)", is a state. The skip stays inside that place.
@@ -268,8 +274,8 @@ const cityHeadIsoTokens = (segment) => {
   }
   return tokens;
 };
-const countries = (text, codes = false) => {
-  const found = new Set([...COUNTRY_NAMES, ...COUNTRY_ALIASES].filter(c => c.match.test(text)).map(c => c.code));
+const countries = (text, codes = false, prose = false) => {
+  const found = new Set((prose ? PROSE_PLACES : [...COUNTRY_NAMES, ...COUNTRY_ALIASES]).filter(c => c.match.test(text)).map(c => c.code));
   if (codes) {
     for (const raw of splitPlaces(text)) {
       const segment = raw.trim();
@@ -532,7 +538,7 @@ export function buildWorkplacePolicy(policy) {
   const supportsHome = (text) => [...countries(text, true)].some(c => homeCodes.has(c));
   // Description prose uses names/aliases only: ordinary "us", "by" or "id"
   // must not become eligibility evidence. Structured fields still accept ISO.
-  const supportsHomeProse = (text) => [...countries(text)].some(c => homeCodes.has(c));
+  const supportsHomeProse = (text) => [...countries(text, false, true)].some(c => homeCodes.has(c));
   const timezoneCodes = ['et', 'pt', 'mt', 'ct', 'est', 'pst', 'cst', 'mst', 'edt', 'pdt', 'cdt', 'mdt', 'cet', 'cest', 'gmt', 'utc'];
   const timezoneNames = [...new Set([...regions, ...COUNTRY_NAMES.flatMap(c => [c.name, c.code.toLowerCase()]), ...COUNTRY_ALIASES.map(c => c.name), ...timezoneCodes])].sort((a, b) => b.length - a.length);
   const timezonePhrase = new RegExp(`(?<![\\p{L}\\p{N}])(?:${timezoneNames.map(escape).join('|')})(?:[- ]compatible)? (?:working hours|time[ -]?zones?|hours|overlap)\\b`, 'gu');
@@ -607,8 +613,8 @@ export function buildWorkplacePolicy(policy) {
     }
     return clauses;
   });
-  const restricted = (text, codes = false) => {
-    const found = countries(text, codes);
+  const restricted = (text, codes = false, prose = false) => {
+    const found = countries(text, codes, prose);
     return found.size > 0 && ![...found].some(c => homeCodes.has(c));
   };
   const onsiteCountries = list(policy.onsite_countries);
@@ -675,7 +681,7 @@ export function buildWorkplacePolicy(policy) {
       // An actual home-compatible target may mix ISO and country names. Only
       // those parsed alternatives qualify; foreign evidence elsewhere keeps
       // the existing generic veto, and every separate mandatory target is read.
-      if (restricted(clause) && ![...countries(clause)].every(c => targetCountries.has(c))) return fail('description_country_restricted');
+      if (restricted(clause, false, true) && ![...countries(clause, false, true)].every(c => targetCountries.has(c))) return fail('description_country_restricted');
       if (/\bmust (?:be |currently )?(?:based|located|reside|live)(?: in| within)?\b/.test(clause)
         && !supportsHomeGeography(clause) && !has(clause, regions) && !has(clause, onsite)) return fail('description_location_restricted');
       // A mandatory commute elsewhere is also narrower than a remote tag.

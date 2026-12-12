@@ -101,7 +101,7 @@ const NEW_REMOTE_MARKER = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:home[ -]?office|telearbeit|telecommuting|t[eé]l[eé]travail|teletrabajo|teletrabalho|remoto|[àa] distance|lavoro da remoto|da remoto|thuiswerk|op afstand|distansarbete|hemarbete|p[aå] distans|praca zdalna|zdalnie)(?=$|\s*[^\p{L}\s]|\s+(?:m[oö]glich|possible|posible|poss[ií]vel|possibile|mogelijk|m[oö]jligt|mo[zż]liwa)(?![\p{L}\p{N}]))`,
   'iu',
 );
-const REMOTE_NEGATOR = /(?<![\p{L}\p{N}])(?:nicht|kein|keine|ohne|no|sin|non|senza|sans|pas|niet|geen|zonder|inte|utan|nie|bez|n[aã]o|sem)(?![\p{L}\p{N}])/iu;
+const REMOTE_NEGATOR = /(?<![\p{L}\p{N}])(?:nicht|kein|keine|ohne|not|without|no|sin|non|senza|sans|pas|niet|geen|zonder|inte|utan|nie|bez|n[aã]o|sem)(?![\p{L}\p{N}])/iu;
 const REMOTE_PARTIAL = /(?<![\p{L}\p{N}])(?:hybrid|hybride|hybrido|h[ií]brido|ibrido|hybrydowa|hybrydowo|teilweise|teils|partiel|partiellement|parcial|parcialmente|parziale|parzialmente|gedeeltelijk|deels|delvis|cz[eę][sś]ciowo|onsite|on-site|vor ort|presencial|sur site|in sede|op locatie)(?![\p{L}\p{N}])/iu;
 
 /**

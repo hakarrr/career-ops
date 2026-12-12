@@ -95,6 +95,22 @@ test('a work-mode phrase is not read as a country code', () => {
   assert.equal(gate('Distansarbete - Spain').reason, 'remote_region_allowed');
 });
 
+test('"lingua franca" in a description names no country', () => {
+  const offer = { description: 'English is the only lingua franca used within the team.' };
+  assert.equal(gate('Remote - Worldwide', '', offer).reason, 'remote_region_allowed');
+  // The alias still resolves a country label of its own.
+  assert.equal(gate('Remote - Franca').eligible, false);
+});
+
+test('the country guard reads the spellings the keyword matcher reads', () => {
+  const us = buildWorkplacePolicy({ onsite_locations: ['Austin'], remote_countries: ['United States'], remote_regions: ['Europe'] });
+  for (const loc of ['Homeoffice - Vereinigtes Königreich', 'Homeoffice - Royaume-Uni', 'Homeoffice - Ausztria', 'Homeoffice - Norwegia']) {
+    assert.equal(us(loc).eligible, false, loc);
+    assert.equal(us(loc).reason, 'remote_country_restricted', loc);
+  }
+  assert.equal(us('Homeoffice - United States').reason, 'remote_region_allowed');
+});
+
 test('Portuguese negators keep a remote label from counting', () => {
   for (const loc of ['Madrid, Spain - não remoto', 'Madrid, Spain, sem teletrabalho']) {
     assert.equal(gate(loc).eligible, false, loc);
