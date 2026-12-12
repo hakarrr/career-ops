@@ -89,6 +89,16 @@ test("an incomplete IPv6 address is refused, not treated as a bind target", () =
   assert.equal(validateAllowedHosts("192.168.1.50").ok, true);
 });
 
+test("a value that is only part of an IPv6 literal is refused", () => {
+  // Given an entry whose literal is followed by credentials and a path. Read
+  // through the URL parser it resolved to the hostname after the "@", which
+  // passed the host check and selected a bind on every interface.
+  // When the value is validated
+  // Then it is refused instead of widening the socket
+  assert.equal(validateAllowedHosts("::1]@nas.local/").ok, false);
+  assert.equal(validateAllowedHosts("::1]@nas.local").ok, false);
+});
+
 test("an unscoped link-local address is refused", () => {
   // Given a link-local address, which is ambiguous across interfaces and cannot
   // be bound without a zone index — listen() would fail on it

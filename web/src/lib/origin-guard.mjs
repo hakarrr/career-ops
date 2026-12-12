@@ -52,7 +52,14 @@ function canonicalizeHostLiteral(raw) {
   if (!raw || !raw.includes(":")) return raw;
   try {
     const parsed = new URL(`http://[${raw}]`).hostname;
-    return parsed.startsWith("[") && parsed.endsWith("]") ? parsed.slice(1, -1) : parsed;
+    // Only a bare literal may be canonicalized. The parser answers with a
+    // bracketed host just when the whole input was one: given
+    // "::1]@nas.local/" it reads the prefix as credentials and hands back
+    // "nas.local", a host this guard would then trust as if it had been
+    // validated. Anything else comes back exactly as written, so it fails the
+    // host check it was always meant to fail.
+    if (!parsed.startsWith("[") || !parsed.endsWith("]")) return raw;
+    return parsed.slice(1, -1);
   } catch {
     return raw;
   }
@@ -70,8 +77,13 @@ export function normalizeHost(hostHeader) {
   const host = String(hostHeader).trim().toLowerCase();
   if (host.startsWith("[")) {
     const end = host.indexOf("]");
-    const inner = end === -1 ? host.slice(1) : host.slice(1, end);
-    return canonicalizeHostLiteral(inner);
+    if (end === -1) return canonicalizeHostLiteral(host.slice(1));
+    // Only a port may follow the bracket. "[::1]@nas.local" is not a host, and
+    // reading the literal out of it would answer loopback for a value that was
+    // never one.
+    const rest = host.slice(end + 1);
+    if (rest && !/^:\d*$/.test(rest)) return host;
+    return canonicalizeHostLiteral(host.slice(1, end));
   }
   // A single colon is host:port; two or more is a bare IPv6 literal (no port).
   const colon = host.indexOf(":");

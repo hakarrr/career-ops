@@ -27,6 +27,23 @@ test("normalizeHost unwraps and canonicalizes IPv6 hosts", () => {
   assert.equal(normalizeHost("[2001:0db8:0:0:0:0:0:1]:3000"), "2001:db8::1");
   assert.equal(normalizeHost("2001:0db8:0:0:0:0:0:1"), "2001:db8::1");
   assert.equal(normalizeHost("[0:0:0:0:0:0:0:1]"), "::1");
+
+test("normalizeHost leaves anything that is not a bare IPv6 literal unchanged", () => {
+  // Given a value that only looks like a literal. The URL parser reads the
+  // prefix as credentials and answers with another host, and the allowlist then
+  // validated that host and widened the bind to every interface.
+  for (const raw of ["::1]@nas.local/", "::1]@nas.local"]) {
+    // When it is normalized
+    // Then it comes back exactly as written, and it is not loopback
+    assert.equal(normalizeHost(raw), raw, raw);
+    assert.equal(isLoopbackHost(raw), false, raw);
+  }
+  // And the bracketed spelling is not read as loopback either
+  assert.equal(normalizeHost("[::1]@nas.local"), "[::1]@nas.local");
+  assert.equal(isLoopbackHost("[::1]@nas.local"), false);
+  // While a bracketed literal with a port still canonicalizes
+  assert.equal(normalizeHost("[::1]:3000"), "::1");
+});
   assert.equal(isLoopbackHost("0:0:0:0:0:0:0:1"), true);
   const hosts = parseAllowedHosts("2001:0db8:0:0:0:0:0:1");
   assert.equal(hosts.has("2001:db8::1"), true);
