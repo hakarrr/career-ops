@@ -849,7 +849,9 @@ const INDIAN_SCALE_RE = /^\s*(lakhs?|lacs?|crores?|crs?)\b/i;
 // The gap holds spaces only: "Compensation: 24" then "lakhs per month" on the
 // next line is a cadence the cadence lookup never sees, so a multiline match
 // was read as annual pay (#8922).
-const INDIAN_SCALE_FIGURE_RE = /(?<![\d.])(\d+(?:\.\d+)?)[^\S\r\n]*(lakhs?|lacs?|crores?|crs?)\b/gi;
+// Both bounds are captured: "18-24 lakhs" states a range, and reading only the
+// figure next to the scale word turned it into a single 2,400,000 band (#8922).
+const INDIAN_SCALE_FIGURE_RE = /(?<![\d.])(\d+(?:\.\d+)?)(?:[^\S\r\n]*(?:[-\u2013\u2014]|to)[^\S\r\n]*(\d+(?:\.\d+)?))?[^\S\r\n]*(lakhs?|lacs?|crores?|crs?)\b/gi;
 // The same word can count people or things instead of money: "we serve 50 lakh
 // users" is a headcount, and reading it as pay invents a salary (#8922). A
 // closed list, and only consulted for a figure with no currency marker.
@@ -1236,6 +1238,16 @@ function isOpenLowerBound(before, after, hi) {
 // Unlabelled bands and localized salary wording remain accepted: requiring an
 // English salary keyword would turn ordinary non-English disclosures unknown.
 const COMP_KIND_RE = /\b(?:(bonus|stipend|allowance|budget|sign[- ]on)|salary|base(?:\s+pay)?|wages?|annual\s+pay|ctc|ote)\b/gi;
+// The company's money, not the candidate's: a scale word makes a funding round
+// or a revenue figure read like a salary ("We raised 50 crore in funding" is
+// 500,000,000 that no posting pays). Read in the figure's own sentence, so the
+// salary line above it is untouched.
+const FUNDING_CONTEXT_RE = /\b(?:raised|raises?|raising|funding|funded|fundraise|fundraising|valued|valuation|revenue|revenues|turnover|arr|series\s+[a-e]|investors?|invested|investment|market\s+cap)\b/i;
+function isFundingFigure(text, index, length) {
+  const before = text.slice(Math.max(0, index - CONTEXT_CHARS), index).split(/\n|[;!?]|\.\s/).at(-1);
+  const after = text.slice(index + length, index + length + CONTEXT_CHARS).split(/\n|[;!?]|\.\s/, 1)[0];
+  return FUNDING_CONTEXT_RE.test(before) || FUNDING_CONTEXT_RE.test(after);
+}
 function isNonSalaryFigure(text, index, length) {
   const before = text.slice(Math.max(0, index - CONTEXT_CHARS), index).split(/\n|[;!?]|\.\s/).at(-1);
   const after = text.slice(index + length, index + length + CONTEXT_CHARS).split(/\n|[;!?]|\.\s/, 1)[0];
@@ -1380,7 +1392,8 @@ export function extractJdComp(jdText) {
     // ("USD          2 lakh").
     if (withCurrency.some((c) => m.index < c.index + c[0].length && c.index < m.index + m[0].length)) continue;
     if (!Number.isFinite(Number(m[1]))) continue;
-    if (!INDIAN_SCALE[m[2].toLowerCase().replace(/s$/, '')]) continue;
+    if (m[2] !== undefined && !Number.isFinite(Number(m[2]))) continue;
+    if (!INDIAN_SCALE[m[3].toLowerCase().replace(/s$/, '')]) continue;
     // Same line only: the sentence after a line break belongs to another figure
     // ("Compensation: 24 lakhs" then "Employees receive health insurance").
     if (COUNTED_NOUN_RE.test(text.slice(m.index + m[0].trimEnd().length).split(/\r?\n/, 1)[0])) continue;
@@ -1399,9 +1412,13 @@ export function extractJdComp(jdText) {
     // "₹18 LPA": the LPA pass below reads the same figure as 18 lakh rupees, so
     // this one would report it a second time as 18 (#8817).
     if (/^\s*lpa\b/i.test(after)) return;
-    // "₹18 lakhs", "INR 1.8 Cr": apply the scale word the run stopped at.
-    const scaleWord = INDIAN_SCALE_RE.exec(after)?.[1]?.toLowerCase().replace(/s$/, '');
+    // "₹18 lakhs", "INR 1.8 Cr": apply the scale word the run stopped at, and
+    // read the text after it: the "+" of an open band ("₹18 lakh+") and a
+    // stated currency ("2 lakh USD") both sit behind the word (#8922).
+    const scaleMatch = INDIAN_SCALE_RE.exec(after);
+    const scaleWord = scaleMatch?.[1]?.toLowerCase().replace(/s$/, '');
     const scale = (scaleWord && INDIAN_SCALE[scaleWord]) || 1;
+    const afterScale = scaleMatch ? after.slice(scaleMatch[0].length) : after;
     if (hasNonAnnualCadence(match)) {
       nonAnnual ??= { raw: match[0].trim() };
       return;
@@ -1413,7 +1430,7 @@ export function extractJdComp(jdText) {
     const glued = currencyToken === '$' ? DOLLAR_PREFIX_RE.exec(before) : null;
     const beforeSymbol = glued ? before.slice(0, glued.index) : before;
     const currencyPrefix = new RegExp('\\b(' + ISO_CODES.join('|') + ')\\s*$', 'i').exec(beforeSymbol)?.[1] ?? '';
-    const currencySuffix = new RegExp('^\\s*(' + ISO_CODES.join('|') + ')\\b', 'i').exec(after)?.[1] ?? '';
+    const currencySuffix = new RegExp('^\\s*(' + ISO_CODES.join('|') + ')\\b', 'i').exec(afterScale)?.[1] ?? '';
     // Explicit currency text wins over an ambiguous dollar symbol. Keep the
     // context local to this figure so a second salary cannot relabel it.
     const currencyText = currencyPrefix.toUpperCase() + ' ' + match[0] + ' ' + currencySuffix.toUpperCase();
@@ -1426,14 +1443,14 @@ export function extractJdComp(jdText) {
     // below-floor verdict (#8922).
     const currency = statedCurrency || (scale !== 1 ? 'INR' : null);
     const lowerBoundPrefix = beforeSymbol.replace(new RegExp('(?:' + CUR + ')\\s*$', 'i'), '').trimEnd();
-    const open = isOpenLowerBound(lowerBoundPrefix, after, hi);
+    const open = isOpenLowerBound(lowerBoundPrefix, afterScale, hi);
     annual.push({
       index: match.index,
       min: parsed.min * scale,
       max: parsed.max * scale,
       open,
       currency: currency || null,
-      raw: match[0].trim() + (/^\s*\+/.test(after) ? '+' : ''),
+      raw: match[0].trim() + (/^\s*\+/.test(afterScale) ? '+' : ''),
       nonSalary: isNonSalaryFigure(text, match.index, match[0].length),
     });
   };
@@ -1442,18 +1459,24 @@ export function extractJdComp(jdText) {
   for (const m of trailing) consider(m, m[4], m[1], m[3]);
   for (const m of scaleOnly) {
     const lo = Number(m[1]);
-    const scale = INDIAN_SCALE[m[2].toLowerCase().replace(/s$/, '')];
+    const hi = m[2] === undefined ? lo : Number(m[2]);
+    const scale = INDIAN_SCALE[m[3].toLowerCase().replace(/s$/, '')];
     const { before: ctxBefore, after: ctxAfter } = figureContext(text, m.index, m[0].trimEnd().length);
     if (hasNonAnnualCadence(m)) {
       nonAnnual ??= { raw: m[0].trim() };
       continue;
     }
+    if (isFundingFigure(text, m.index, m[0].length)) continue;
+    // A currency named after the scale word outranks the INR default: a
+    // posting that says "2 lakh USD" states USD, and reading it as 200,000
+    // rupees compared it with a rupee floor it never mentioned (#8922).
+    const statedAfter = toCurrencyCode(new RegExp('^\\s*(' + ISO_CODES.join('|') + '|' + Object.keys(CURRENCY_WORDS).join('|') + ')\\b', 'i').exec(ctxAfter)?.[1]);
     annual.push({
       index: m.index,
-      min: lo * scale,
-      max: lo * scale,
-      open: isOpenLowerBound(ctxBefore, ctxAfter, undefined),
-      currency: 'INR',
+      min: Math.min(lo, hi) * scale,
+      max: Math.max(lo, hi) * scale,
+      open: isOpenLowerBound(ctxBefore, ctxAfter, m[2]),
+      currency: statedAfter ?? 'INR',
       raw: m[0].trim() + (/^\s*\+/.test(ctxAfter) ? '+' : ''),
       nonSalary: isNonSalaryFigure(text, m.index, m[0].length),
     });

@@ -13,7 +13,7 @@ import { pathToFileURL } from 'url';
 console.log('\nprescore.mjs — Indian scale words and word-spelled currencies');
 
 try {
-  const { extractJdComp } = await import(pathToFileURL(join(ROOT, 'prescore.mjs')).href);
+  const { extractJdComp, scoreComp, profileFloor } = await import(pathToFileURL(join(ROOT, 'prescore.mjs')).href);
 
   const one = (text, min, max, currency) => {
     const got = extractJdComp(text).annual;
@@ -74,6 +74,34 @@ try {
     if (got.length === 1 && got[0].currency === 'USD' && got[0].min === 80_000) pass(`${JSON.stringify(text.split('\n')[1])} adds no figure`);
     else fail(`${JSON.stringify(text)} -> ${JSON.stringify(got)}`);
   }
+
+  // ── A funding round or a revenue figure is the company's money ──────────
+  {
+    const got = extractJdComp('Salary: INR 1200000 per year\nWe raised 50 crore in funding.').annual;
+    if (got.length === 1 && got[0].min === 1_200_000) pass('a funding round in crore adds no salary figure');
+    else fail(`funding round → ${JSON.stringify(got)}`);
+    const revenue = extractJdComp('Salary: ₹18 lakh\nAnnual revenue: 500 crore').annual;
+    if (revenue.length === 1 && revenue[0].min === 1_800_000) pass('a revenue figure in crore adds no salary figure');
+    else fail(`revenue → ${JSON.stringify(revenue)}`);
+    const below = scoreComp(extractJdComp('Salary: INR 1200000 per year\nWe raised 50 crore in funding.'), profileFloor({ compensation: { minimum: '18 lakh', currency: 'INR' } }));
+    if (below.score === 1 && !below.unknown) pass('funding does not lift a below-floor posting');
+    else fail(`funding against a floor → ${JSON.stringify(below)}`);
+  }
+
+  // ── A scale word applies to both bounds of a range ──────────────────────
+  one('Salary: 18-24 lakhs', 1_800_000, 2_400_000, 'INR');
+  one('Salary: 18 to 24 lakhs', 1_800_000, 2_400_000, 'INR');
+  one('Salary: 1.2 - 1.8 Cr', 12_000_000, 18_000_000, 'INR');
+
+  // ── An open lower bound keeps its "+" after the scale word ──────────────
+  {
+    const got = extractJdComp('Salary: ₹18 lakh+').annual;
+    if (got.length === 1 && got[0].min === 1_800_000 && got[0].open) pass('"₹18 lakh+" is an open lower bound');
+    else fail(`"₹18 lakh+" → ${JSON.stringify(got)}`);
+  }
+
+  // ── A currency named after the scale word outranks the INR default ──────
+  one('Salary: 2 lakh USD per year', 200_000, 200_000, 'USD');
 
   // ── A non-annual cadence is still not an annual band ─────────────────────
   const monthly = extractJdComp('₹18 lakhs per month');
